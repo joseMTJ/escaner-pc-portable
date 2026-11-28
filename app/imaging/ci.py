@@ -77,8 +77,8 @@ def compose_ci_pdf(
     ch = _mm_to_px(A4_H_MM)
     canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
 
-    # Margen horizontal (iguales a ambos lados)
-    margin_x_mm = 15.0
+    # Margen horizontal: 25 mm a cada lado → tarjetas visiblemente más pequeñas que la hoja
+    margin_x_mm = 25.0
     margin_x = _mm_to_px(margin_x_mm)
     card_w = cw - 2 * margin_x  # ancho disponible para la tarjeta
 
@@ -91,12 +91,17 @@ def compose_ci_pdf(
     front_fit = _fit(front_img)
     back_fit = _fit(back_img)
 
+    # Separación vertical mínima garantizada entre las dos caras: 20 mm
+    min_gap_px = _mm_to_px(20.0)
+
     # Márgenes verticales: espacio sobrante / 3 (arriba, entre tarjetas, abajo)
+    # pero el gap central nunca baja de min_gap_px.
     total_cards_h = front_fit.height + back_fit.height
     spare = ch - total_cards_h
-    if spare < 3:
-        # Si no cabe a 15mm de margen, achicamos las tarjetas
-        scale = ch * 0.85 / total_cards_h
+    if spare < min_gap_px * 3:
+        # Si las tarjetas son demasiado altas, las achicamos para garantizar el gap
+        scale = (ch - min_gap_px * 3) / total_cards_h
+        scale = max(0.3, scale)  # nunca encoger por debajo del 30 %
         front_fit = front_fit.resize(
             (max(1, round(front_fit.width * scale)), max(1, round(front_fit.height * scale))),
             Image.LANCZOS,
@@ -108,7 +113,7 @@ def compose_ci_pdf(
         total_cards_h = front_fit.height + back_fit.height
         spare = ch - total_cards_h
 
-    margin_y = max(1, spare // 3)
+    margin_y = max(min_gap_px, spare // 3)
 
     # Pegar frente
     x_front = (cw - front_fit.width) // 2
