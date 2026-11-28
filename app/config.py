@@ -12,8 +12,8 @@ TARGET_KB = 500
 MAX_UPLOAD = 30 * 1024 * 1024
 
 # Modos de escaneo: "gray" = fondo blanco con trazos completos (apuntes),
-# "bw" = blanco y negro tipo fotocopia (impresos y formularios).
-SCAN_MODES = ("gray", "bw")
+# "original" = misma limpieza y nitidez conservando los colores del documento.
+SCAN_MODES = ("gray", "original")
 DEFAULT_SCAN_MODE = "gray"
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -217,7 +217,7 @@ async function upload() {
 
   const mode = kind === "photo" ? "gray" : pendingMode;
   const label =
-    kind === "photo" ? "FOTO" : mode === "bw" ? "ESCANEO B/N" : "ESCANEO";
+    kind === "photo" ? "FOTO" : mode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
 
   // Solo se envían esquinas si la detección salió bien o el usuario las movió.
   let corners = null;
@@ -285,11 +285,11 @@ async function waitForCommand() {
       $("cardButtons").classList.add("alert");
 
       const tipo =
-        pendingKind === "photo" ? "FOTO" : pendingMode === "bw" ? "ESCANEO B/N" : "ESCANEO";
+        pendingKind === "photo" ? "FOTO" : pendingMode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
       setStatus(`🔔 La laptop pide ${tipo}. Toca aquí para abrir la cámara.`, true);
 
       const btn =
-        pendingKind === "photo" ? $("btnPhoto") : pendingMode === "bw" ? $("btnBw") : $("btnDoc");
+        pendingKind === "photo" ? $("btnPhoto") : pendingMode === "original" ? $("btnBw") : $("btnDoc");
       const original = btn.innerHTML;
       btn.innerHTML = `👇 TOCA AQUÍ PARA ${tipo}`;
       setTimeout(() => {
@@ -346,7 +346,7 @@ for (const type of ["pointerup", "pointercancel"]) {
 /* ------------------------------ arranque ---------------------------- */
 $("btnPhoto").addEventListener("click", () => pick("photo"));
 $("btnDoc").addEventListener("click", () => pick("doc", "gray"));
-$("btnBw").addEventListener("click", () => pick("doc", "bw"));
+$("btnBw").addEventListener("click", () => pick("doc", "original"));
 $("btnUse").addEventListener("click", () => upload());
 $("btnRetry").addEventListener("click", () => {
   if (view && view.busy) return;

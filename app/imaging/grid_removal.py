@@ -83,6 +83,26 @@ def enhance_gray(gray: np.ndarray) -> np.ndarray:
     return unsharp(levels(cleared), SHARPEN_AMOUNT)
 
 
+def enhance_color(bgr: np.ndarray) -> np.ndarray:
+    """Escaneo a color (original): misma limpieza de fondo y nitidez que ``enhance_gray``."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+
+    norm_l = normalize_document(l_chan)
+    mask = rule_mask(norm_l)
+    if cv2.countNonZero(mask) > 0:
+        norm_l = norm_l.copy()
+        norm_l[mask > 0] = 255
+        a_chan = a_chan.copy()
+        b_chan = b_chan.copy()
+        a_chan[mask > 0] = 128
+        b_chan[mask > 0] = 128
+
+    clean_l = unsharp(levels(norm_l), SHARPEN_AMOUNT)
+    merged = cv2.merge((clean_l, a_chan, b_chan))
+    return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
+
 def clean_and_binarize(gray: np.ndarray) -> np.ndarray:
     """Escaneo B/N tipo fotocopia: Sauvola sobre el papel ya normalizado."""
     norm = normalize_document(gray)

@@ -34,7 +34,7 @@ import numpy as np
 from PIL import Image
 
 from . import grid_removal
-from .utils import deskew, jpeg_under_limit, order_points, resize_max_side
+from .utils import deskew, estimate_skew, jpeg_under_limit, order_points, resize_max_side, rotate
 
 MIN_AREA_RATIO = 0.15      # la hoja ocupa al menos el 15 % de la foto
 MAX_SIDE_RATIO = 1.70      # lados opuestos: más desigualdad = no es una hoja
@@ -413,7 +413,8 @@ def process_document(
 ) -> tuple[bytes | None, str | None]:
     """Escaneo completo: ``(jpeg_bytes, None)`` o ``(None, mensaje)``.
 
-    ``mode``: ``"gray"`` (fondo blanco, trazos completos) o ``"bw"`` (fotocopia).
+    ``mode``: ``"gray"`` (gris limpio), ``"original"`` (misma limpieza a color)
+    o ``"bw"`` (fotocopia).
     ``corners``: 4 pares ``[x, y]`` normalizados 0-1; si llegan, no se detecta.
     """
     img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
@@ -426,6 +427,15 @@ def process_document(
         quad = detect_page(img)
 
     warped = warp(img, quad) if quad is not None else img
+
+    if mode == "original":
+        color = resize_max_side(warped, target_size)
+        angle = estimate_skew(cv2.cvtColor(color, cv2.COLOR_BGR2GRAY))
+        if 0.3 <= abs(angle) <= 10.0:
+            color = rotate(color, angle)
+        final_bgr = grid_removal.enhance_color(color)
+        final_rgb = cv2.cvtColor(final_bgr, cv2.COLOR_BGR2RGB)
+        return jpeg_under_limit(Image.fromarray(final_rgb), max_kb), None
 
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     gray = resize_max_side(gray, target_size)

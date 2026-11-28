@@ -77,7 +77,7 @@ def benchmark_doc() -> None:
         fail("escaneo", "no se pudo codificar la imagen de prueba")
         return
     payload = buf.tobytes()
-    for mode in ("gray", "bw"):
+    for mode in ("gray", "original"):
         started = time.perf_counter()
         data, err = document.process_document(payload, mode=mode)
         ms = (time.perf_counter() - started) * 1000

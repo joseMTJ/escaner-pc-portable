@@ -54,7 +54,7 @@ function initUI() {
 /* ------------------------------- disparo ----------------------------- */
 async function trigger(kind, mode = "gray") {
   const label =
-    kind === "photo" ? "FOTO" : mode === "bw" ? "ESCANEO B/N" : "ESCANEO";
+    kind === "photo" ? "FOTO" : mode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
   setStatus(`Pidiendo ${label} al celular…`);
   try {
     const r = await fetch(`/trigger?${roomQuery}`, {
@@ -175,7 +175,7 @@ $("btnNewRoom").addEventListener("click", () => {
 
 $("btnPhoto").addEventListener("click", () => trigger("photo"));
 $("btnDoc").addEventListener("click", () => trigger("doc", "gray"));
-$("btnBw").addEventListener("click", () => trigger("doc", "bw"));
+$("btnBw").addEventListener("click", () => trigger("doc", "original"));
 $("btnDeleteAll").addEventListener("click", deleteAll);
 
 $("gallery").addEventListener("click", (ev) => {
