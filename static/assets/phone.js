@@ -9,6 +9,8 @@ const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const POLL_RETRY_MS = 500;
 const CV_TIMEOUT_MS = 15000;
 const DETECT_MAX = 900;       // lado mayor para detectar esquinas en el móvil
+const UPLOAD_MAX = 2000;      // lado mayor antes de subir al servidor
+const UPLOAD_QUALITY = 0.92;  // calidad JPEG en la redimensión previa
 const HANDLE_HIT = 30;        // radio de toque de cada esquina (px de canvas)
 const DEFAULT_QUAD = [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]];
 
@@ -210,10 +212,43 @@ function setBusy(busy) {
   }
 }
 
+async function prepareUploadFile(file, existingImg = null) {
+  let img = existingImg;
+  let tempUrl = null;
+  try {
+    if (!img) {
+      tempUrl = URL.createObjectURL(file);
+      img = new Image();
+      img.src = tempUrl;
+      if (img.decode) await img.decode();
+      else await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+    }
+
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const maxDim = Math.max(w, h);
+    if (!maxDim || maxDim <= UPLOAD_MAX) return file;
+
+    const scale = UPLOAD_MAX / maxDim;
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(w * scale));
+    out.height = Math.max(1, Math.round(h * scale));
+    out.getContext("2d").drawImage(img, 0, 0, out.width, out.height);
+
+    const blob = await new Promise((res) => out.toBlob(res, "image/jpeg", UPLOAD_QUALITY));
+    if (!blob || blob.size >= file.size) return file;
+    return blob;
+  } catch (e) {
+    return file;
+  } finally {
+    if (tempUrl) URL.revokeObjectURL(tempUrl);
+  }
+}
+
 async function upload() {
   const kind = pendingKind || "doc";
-  const file = (view && view.file) || $("cam").files[0];
-  if (!file) return;
+  const rawFile = (view && view.file) || $("cam").files[0];
+  if (!rawFile) return;
 
   const mode = kind === "photo" ? "gray" : pendingMode;
   const label =
@@ -225,13 +260,17 @@ async function upload() {
     corners = view.quad.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
   }
 
-  setStatus(`Subiendo ${label}… ${(file.size / 1024 / 1024).toFixed(2)} MB`, false);
+  setStatus(`Optimizando ${label}…`, false);
   setBusy(true);
 
   try {
+    const existingImg = view && view.file === rawFile ? view.img : null;
+    const file = await prepareUploadFile(rawFile, existingImg);
+    setStatus(`Subiendo ${label}… ${(file.size / 1024 / 1024).toFixed(2)} MB`, false);
+
     const fd = new FormData();
     fd.append("room", roomId);
-    fd.append("file", file, file.name || "captura.jpg");
+    fd.append("file", file, rawFile.name || "captura.jpg");
     fd.append("kind", kind);
     if (kind === "doc") {
       fd.append("mode", mode);
