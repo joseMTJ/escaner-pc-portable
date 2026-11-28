@@ -1,51 +1,54 @@
 <!doctype html>
 <html lang="es">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Escáner PC — Celular</title>
-<link rel="stylesheet" href="/assets/style.css?v=2">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Escáner PC — Celular</title>
+  <link rel="stylesheet" href="/assets/style.css?v=2">
 </head>
+
 <body class="page-phone">
-<h1>📱 Escáner PC — Cámara</h1>
+  <h1>📱 Escáner PC — Cámara</h1>
 
-<div class="card" id="cardRoom" hidden>
-  <b>Conectar a una sala</b>
-  <p><small>Ingresa el código de sala que aparece en el panel de la laptop.</small></p>
-  <form id="roomForm" style="display:flex;gap:8px;margin-top:8px">
-    <input id="roomInput" type="text" placeholder="Ej. A1B2C3" maxlength="24"
-           pattern="[A-Za-z0-9_-]{3,24}" required style="flex:1;padding:8px 10px">
-    <button type="submit" class="btn-blue">Conectar</button>
-  </form>
-</div>
-
-<div class="card" id="cardConn">
-  <p><span class="dot" id="dot"></span><span id="conn">Conectando con la laptop…</span></p>
-  <small>Sala: <b id="roomLabel">—</b> · El recorte se revisa antes de enviar.</small>
-</div>
-
-<div class="card" id="cardButtons">
-  <button class="btn-green" id="btnPhoto">📷 Enviar FOTO (600×600)</button>
-  <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
-  <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
-  <input id="cam" type="file" accept="image/*" capture="environment">
-  <div id="status" class="status">Esperando orden de la laptop…</div>
-</div>
-
-<div class="card" id="cardPreview" hidden>
-  <div class="card-head">
-    <b>Revisa el recorte</b>
-    <small class="muted" id="previewHint">Arrastra las esquinas si hace falta.</small>
+  <div class="card" id="cardRoom" hidden>
+    <b>Conectar a una sala</b>
+    <p><small>Ingresa el código de sala que aparece en el panel de la laptop.</small></p>
+    <form id="roomForm" style="display:flex;gap:8px;margin-top:8px">
+      <input id="roomInput" type="text" placeholder="Ej. A1B2C3" maxlength="24" pattern="[A-Za-z0-9_-]{3,24}" required
+        style="flex:1;padding:8px 10px">
+      <button type="submit" class="btn-blue">Conectar</button>
+    </form>
   </div>
-  <div class="preview-wrap">
-    <canvas id="preview"></canvas>
-  </div>
-  <button class="btn-green" id="btnUse">✅ Usar esta foto</button>
-  <button class="btn-gray" id="btnRetry">↺ Repetir</button>
-</div>
 
-<script src="/assets/opencv.js" async></script>
-<script src="/assets/jscanify.min.js" defer></script>
-<script src="/assets/phone.js?v=2" defer></script>
+  <div class="card" id="cardConn">
+    <p><span class="dot" id="dot"></span><span id="conn">Conectando con la laptop…</span></p>
+    <small>Sala: <b id="roomLabel">—</b> · El recorte se revisa antes de enviar.</small>
+  </div>
+
+  <div class="card" id="cardButtons">
+    <button class="btn-green" id="btnPhoto">📷 Enviar FOTO (600×600)</button>
+    <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
+    <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
+    <input id="cam" type="file" accept="image/*" capture="environment">
+    <div id="status" class="status">Esperando orden de la laptop…</div>
+  </div>
+
+  <div class="card" id="cardPreview" hidden>
+    <div class="card-head">
+      <b>Revisa el recorte</b>
+      <small class="muted" id="previewHint">Arrastra las esquinas si hace falta.</small>
+    </div>
+    <div class="preview-wrap">
+      <canvas id="preview"></canvas>
+    </div>
+    <button class="btn-green" id="btnUse">✅ Usar esta foto</button>
+    <button class="btn-gray" id="btnRetry">↺ Repetir</button>
+  </div>
+
+  <script src="/assets/opencv.js" async></script>
+  <script src="/assets/jscanify.min.js" defer></script>
+  <script src="/assets/phone.js?v=2" defer></script>
 </body>
+
 </html>
