@@ -205,7 +205,7 @@ async function openPreview(file) {
 
 /* ------------------------------ subida ------------------------------- */
 function setBusy(busy) {
-  for (const id of ["btnPhoto", "btnDoc", "btnBw", "btnUse", "btnRetry"]) {
+  for (const id of ["btnPhoto", "btnDoc", "btnOriginal", "btnUse", "btnRetry"]) {
     $(id).disabled = busy;
   }
 }
@@ -289,7 +289,7 @@ async function waitForCommand() {
       setStatus(`🔔 La laptop pide ${tipo}. Toca aquí para abrir la cámara.`, true);
 
       const btn =
-        pendingKind === "photo" ? $("btnPhoto") : pendingMode === "original" ? $("btnBw") : $("btnDoc");
+        pendingKind === "photo" ? $("btnPhoto") : pendingMode === "original" ? $("btnOriginal") : $("btnDoc");
       const original = btn.innerHTML;
       btn.innerHTML = `👇 TOCA AQUÍ PARA ${tipo}`;
       setTimeout(() => {
@@ -346,7 +346,7 @@ for (const type of ["pointerup", "pointercancel"]) {
 /* ------------------------------ arranque ---------------------------- */
 $("btnPhoto").addEventListener("click", () => pick("photo"));
 $("btnDoc").addEventListener("click", () => pick("doc", "gray"));
-$("btnBw").addEventListener("click", () => pick("doc", "original"));
+$("btnOriginal").addEventListener("click", () => pick("doc", "original"));
 $("btnUse").addEventListener("click", () => upload());
 $("btnRetry").addEventListener("click", () => {
   if (view && view.busy) return;

@@ -175,7 +175,7 @@ $("btnNewRoom").addEventListener("click", () => {
 
 $("btnPhoto").addEventListener("click", () => trigger("photo"));
 $("btnDoc").addEventListener("click", () => trigger("doc", "gray"));
-$("btnBw").addEventListener("click", () => trigger("doc", "original"));
+$("btnOriginal").addEventListener("click", () => trigger("doc", "original"));
 $("btnDeleteAll").addEventListener("click", deleteAll);
 
 $("gallery").addEventListener("click", (ev) => {

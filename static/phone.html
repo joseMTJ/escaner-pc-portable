@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Escáner PC — Celular</title>
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/style.css?v=2">
 </head>
 <body class="page-phone">
 <h1>📱 Escáner PC — Cámara</h1>
@@ -27,7 +27,7 @@
 <div class="card" id="cardButtons">
   <button class="btn-green" id="btnPhoto">📷 Enviar FOTO (600×600)</button>
   <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
-  <button class="btn-dark" id="btnBw">🎨 Enviar ESCANEO (original)</button>
+  <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
   <input id="cam" type="file" accept="image/*" capture="environment">
   <div id="status" class="status">Esperando orden de la laptop…</div>
 </div>
@@ -46,6 +46,6 @@
 
 <script src="/assets/opencv.js" async></script>
 <script src="/assets/jscanify.min.js" defer></script>
-<script src="/assets/phone.js" defer></script>
+<script src="/assets/phone.js?v=2" defer></script>
 </body>
 </html>

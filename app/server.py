@@ -158,9 +158,11 @@ class Handler(BaseHTTPRequestHandler):
         assets = (config.STATIC / "assets").resolve()
         if assets not in target.parents or not target.is_file():
             return self.send_json(404, {"error": "No encontrado"})
-        # opencv.js pesa ~9 MB: se cachea en el móvil una semana.
-        self._send(200, target.read_bytes(), _mime(target),
-                   cache="public, max-age=604800")
+        # Solo opencv.js y jscanify.min.js se cachean 1 semana; el resto no se cachea
+        # para que los cambios en laptop.js/phone.js/style.css lleguen al instante.
+        long_cache = target.name in ("opencv.js", "jscanify.min.js")
+        cache = "public, max-age=604800" if long_cache else "no-store"
+        self._send(200, target.read_bytes(), _mime(target), cache=cache)
 
     def _health(self):
         self.endpoint = "GET /health"

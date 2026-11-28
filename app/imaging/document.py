@@ -404,19 +404,8 @@ def _corners_to_pixels(corners, w: int, h: int) -> np.ndarray | None:
     return pts
 
 
-def process_document(
-    image_bytes: bytes,
-    target_size: int = 2000,
-    max_kb: int = 500,
-    mode: str = "gray",
-    corners=None,
-) -> tuple[bytes | None, str | None]:
-    """Escaneo completo: ``(jpeg_bytes, None)`` o ``(None, mensaje)``.
-
-    ``mode``: ``"gray"`` (gris limpio), ``"original"`` (misma limpieza a color)
-    o ``"bw"`` (fotocopia).
-    ``corners``: 4 pares ``[x, y]`` normalizados 0-1; si llegan, no se detecta.
-    """
+def _prepare_warped(image_bytes: bytes, corners=None) -> tuple[np.ndarray | None, str | None]:
+    """Decodifica la imagen, detecta la hoja (si no hay esquinas) y corrige perspectiva."""
     img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         return None, "No se pudo decodificar la imagen"
@@ -427,23 +416,55 @@ def process_document(
         quad = detect_page(img)
 
     warped = warp(img, quad) if quad is not None else img
+    return warped, None
 
-    if mode == "original":
-        color = resize_max_side(warped, target_size)
-        angle = estimate_skew(cv2.cvtColor(color, cv2.COLOR_BGR2GRAY))
-        if 0.3 <= abs(angle) <= 10.0:
-            color = rotate(color, angle)
-        final_bgr = grid_removal.enhance_color(color)
-        final_rgb = cv2.cvtColor(final_bgr, cv2.COLOR_BGR2RGB)
-        return jpeg_under_limit(Image.fromarray(final_rgb), max_kb), None
+
+def process_document_gray(
+    image_bytes: bytes,
+    target_size: int = 2000,
+    max_kb: int = 500,
+    corners=None,
+) -> tuple[bytes | None, str | None]:
+    """Escaneo en gris limpio: fondo blanco, trazos completos y sin cuadrícula."""
+    warped, err = _prepare_warped(image_bytes, corners)
+    if err or warped is None:
+        return None, err
 
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     gray = resize_max_side(gray, target_size)
     gray, _ = deskew(gray)
-
-    if mode == "bw":
-        final = grid_removal.clean_and_binarize(gray)
-    else:
-        final = grid_removal.enhance_gray(gray)
-
+    final = grid_removal.enhance_gray(gray)
     return jpeg_under_limit(Image.fromarray(final), max_kb), None
+
+
+def process_document_original(
+    image_bytes: bytes,
+    target_size: int = 2000,
+    max_kb: int = 500,
+    corners=None,
+) -> tuple[bytes | None, str | None]:
+    """Escaneo original a color: misma limpieza de fondo y nitidez conservando colores."""
+    warped, err = _prepare_warped(image_bytes, corners)
+    if err or warped is None:
+        return None, err
+
+    color = resize_max_side(warped, target_size)
+    angle = estimate_skew(cv2.cvtColor(color, cv2.COLOR_BGR2GRAY))
+    if 0.3 <= abs(angle) <= 10.0:
+        color = rotate(color, angle)
+    final_bgr = grid_removal.enhance_color(color)
+    final_rgb = cv2.cvtColor(final_bgr, cv2.COLOR_BGR2RGB)
+    return jpeg_under_limit(Image.fromarray(final_rgb), max_kb), None
+
+
+def process_document(
+    image_bytes: bytes,
+    target_size: int = 2000,
+    max_kb: int = 500,
+    mode: str = "gray",
+    corners=None,
+) -> tuple[bytes | None, str | None]:
+    """Despacha al flujo correspondiente según ``mode`` (``"gray"`` u ``"original"``)."""
+    if mode == "original":
+        return process_document_original(image_bytes, target_size, max_kb, corners)
+    return process_document_gray(image_bytes, target_size, max_kb, corners)
