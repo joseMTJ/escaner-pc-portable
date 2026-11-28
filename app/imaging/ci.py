@@ -77,41 +77,27 @@ def compose_ci_pdf(
     ch = _mm_to_px(A4_H_MM)
     canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
 
-    # Margen horizontal: 25 mm a cada lado → tarjetas visiblemente más pequeñas que la hoja
-    margin_x_mm = 25.0
-    margin_x = _mm_to_px(margin_x_mm)
-    card_w = cw - 2 * margin_x  # ancho disponible para la tarjeta
+    # Tamaño real del CI (85×55 mm) + 5 mm de margen a cada lado = 95×65 mm por cara.
+    # Se escala manteniendo el aspecto para que quepa en ese rectángulo.
+    target_w = _mm_to_px(95.0)
+    target_h = _mm_to_px(65.0)
 
     def _fit(img: Image.Image) -> Image.Image:
-        """Escala la imagen para que quepa en ``card_w`` manteniendo el aspecto."""
-        ratio = card_w / img.width
+        """Escala la imagen al rectángulo 95×65 mm manteniendo el aspecto."""
+        ratio = min(target_w / img.width, target_h / img.height)
+        new_w = max(1, round(img.width  * ratio))
         new_h = max(1, round(img.height * ratio))
-        return img.resize((card_w, new_h), Image.LANCZOS)
+        return img.resize((new_w, new_h), Image.LANCZOS)
 
     front_fit = _fit(front_img)
-    back_fit = _fit(back_img)
+    back_fit  = _fit(back_img)
 
-    # Separación vertical mínima garantizada entre las dos caras: 20 mm
-    min_gap_px = _mm_to_px(20.0)
+    # Separación vertical mínima garantizada entre las dos caras: 15 mm
+    min_gap_px = _mm_to_px(15.0)
 
     # Márgenes verticales: espacio sobrante / 3 (arriba, entre tarjetas, abajo)
-    # pero el gap central nunca baja de min_gap_px.
     total_cards_h = front_fit.height + back_fit.height
     spare = ch - total_cards_h
-    if spare < min_gap_px * 3:
-        # Si las tarjetas son demasiado altas, las achicamos para garantizar el gap
-        scale = (ch - min_gap_px * 3) / total_cards_h
-        scale = max(0.3, scale)  # nunca encoger por debajo del 30 %
-        front_fit = front_fit.resize(
-            (max(1, round(front_fit.width * scale)), max(1, round(front_fit.height * scale))),
-            Image.LANCZOS,
-        )
-        back_fit = back_fit.resize(
-            (max(1, round(back_fit.width * scale)), max(1, round(back_fit.height * scale))),
-            Image.LANCZOS,
-        )
-        total_cards_h = front_fit.height + back_fit.height
-        spare = ch - total_cards_h
 
     margin_y = max(min_gap_px, spare // 3)
 
