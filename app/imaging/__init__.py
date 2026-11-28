@@ -1,5 +1,5 @@
-"""Pipeline de imágenes: foto de retrato y escaneo de documentos."""
+"""Pipeline de imágenes: foto de retrato, escaneo de documentos y CI."""
 
-from . import document, grid_removal, photo
+from . import ci, document, grid_removal, photo
 
-__all__ = ["document", "grid_removal", "photo"]
+__all__ = ["ci", "document", "grid_removal", "photo"]
