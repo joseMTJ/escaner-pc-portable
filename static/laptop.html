@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escáner PC — Panel de control</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="page-laptop">
+<h1>🖨️ Escáner PC — Panel de control</h1>
+
+<div class="card">
+  <div class="row">
+    <div class="col">
+      <b>1. Sala actual: <code id="roomCode">…</code></b>
+      <form id="roomForm" style="display:flex;gap:8px;margin:8px 0 12px">
+        <input id="roomInput" type="text" placeholder="Código de sala" maxlength="24"
+               pattern="[A-Za-z0-9_-]{3,24}" style="flex:1;padding:6px 10px">
+        <button type="submit" class="btn-dark">Entrar</button>
+        <button type="button" class="btn-gray" id="btnNewRoom">Nueva</button>
+      </form>
+      <b>Abre esta URL o escanea el QR en el celular:</b>
+      <p><a id="phoneLink" href="#" target="_blank"><code id="phoneUrl">…</code></a></p>
+      <div id="qr" class="qr"></div>
+    </div>
+    <div class="col">
+      <h2>2. Pedir al celular</h2>
+      <button class="btn-green btn-block" id="btnPhoto">📷 Pedir foto (600×600)</button>
+      <button class="btn-blue btn-block" id="btnDoc">📄 Pedir escaneo (gris limpio)</button>
+      <button class="btn-dark btn-block" id="btnBw">🖨️ Pedir escaneo B/N (fotocopia)</button>
+      <div id="status" class="status">Esperando…</div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>Archivos recibidos</h2>
+    <button class="btn-red" id="btnDeleteAll">🧹 Borrar todo</button>
+  </div>
+  <div class="gallery" id="gallery"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+<script src="/assets/laptop.js"></script>
+</body>
+</html>

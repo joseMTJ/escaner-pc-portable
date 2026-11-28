@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+
+# Archivos generados en tiempo de ejecución (se conservan las carpetas)
+data/Fotos/*
+data/Documentos/*
+data/_debug/*
+!data/Fotos/.gitkeep
+!data/Documentos/.gitkeep
+!data/_debug/.gitkeep
+
+.env
+.venv/
+venv/
+.claude/
+python-embedded/
+data/
+.DS_Store
+Thumbs.db

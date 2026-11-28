@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: escaner-pc
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 8080

@@ -1,0 +1,8 @@
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	# El long-poll (/phone/poll/...) espera hasta 25s y /upload admite hasta 30 MB
+	reverse_proxy escaner:8080 {
+		flush_interval -1
+	}
+}

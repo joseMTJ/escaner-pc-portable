@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.git/
+.claude/
+python-embedded/
+data/
+tools/
+*.bat
+*.ps1
+*.sh
+*.pem
+*.txt
+!requirements.txt
+README.md

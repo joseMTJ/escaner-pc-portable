@@ -1,0 +1,37 @@
+services:
+  escaner:
+    build: .
+    container_name: escaner-pc
+    restart: unless-stopped
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - escaner_data:/app/data
+
+  # Proxy inverso HTTPS automático con Let's Encrypt para VPS con dominio propio.
+  # Activar con: DOMAIN=escaner.tudominio.com docker compose --profile https up -d --build
+  caddy:
+    image: caddy:2-alpine
+    container_name: escaner-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: "${DOMAIN:-localhost}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      escaner:
+        condition: service_healthy
+
+volumes:
+  escaner_data:
+  caddy_data:
+  caddy_config:

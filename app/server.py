@@ -1,0 +1,419 @@
+"""Servidor HTTP del Escáner PC (multi-usuario por salas aisladas).
+
+Solo transporte HTTP: el procesamiento vive en ``app/imaging`` y los archivos en
+``app/storage``. Arranque: ``python -m app.server [--port 8080] [--cert ... --key ...]``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import ssl
+import time
+from email.parser import BytesParser
+from email.policy import default
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import config, phones, storage
+from .imaging import document, photo
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".pdf": "application/pdf",
+    ".ico": "image/x-icon",
+}
+
+
+def _mime(path: Path) -> str:
+    return MIME.get(path.suffix.lower(), "application/octet-stream")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "EscanerPC/3.0"
+    endpoint = "-"
+
+    # -------------------------- respuestas --------------------------
+    def _send(self, code: int, data: bytes, ctype: str, extra: dict | None = None,
+              cache: str = "no-store"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", cache)
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _redirect(self, location: str):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def send_json(self, code: int, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length) if length else b""
+        try:
+            data = json.loads(body or b"{}")
+        except json.JSONDecodeError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _query_room(self, query: str) -> str | None:
+        vals = parse_qs(query).get("room")
+        return vals[0] if vals else None
+
+    def _require_room(self, query: str, payload: dict | None = None) -> str:
+        raw = (payload or {}).get("room") or self._query_room(query)
+        return storage.validate_room_id(raw)
+
+    def log_message(self, fmt, *args):
+        print(f"{self.endpoint} -> {fmt % args}")
+
+    def do_OPTIONS(self):
+        self.endpoint = "OPTIONS"
+        self._send(200, b"", "text/plain")
+
+    # ---------------------------- GET ------------------------------
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parsed.query
+        try:
+            if path in ("/", "/laptop"):
+                return self._laptop(query)
+            if path == "/phone":
+                return self._static("phone.html")
+            if path.startswith("/assets/"):
+                return self._asset(path[len("/assets/"):])
+            if path == "/health":
+                return self._health()
+            if path == "/files":
+                room_id = self._require_room(query)
+                return self.send_json(200, {
+                    "room": room_id,
+                    "files": storage.list_files(room_id),
+                    "folder": str(config.DATA / room_id),
+                })
+            if path.startswith("/download/"):
+                room_id = self._require_room(query)
+                return self._download(room_id, path[len("/download/"):])
+            if path.startswith("/thumb/"):
+                room_id = self._require_room(query)
+                return self._thumb(room_id, path[len("/thumb/"):])
+            if path.startswith("/phone/poll/"):
+                room_id = self._require_room(query)
+                return self._poll(room_id, path[len("/phone/poll/"):])
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        except FileNotFoundError:
+            return self.send_json(404, {"error": "No encontrado"})
+        except Exception as e:  # noqa: BLE001 - el cliente necesita un JSON
+            print(f"{self.endpoint} EXCEPCIÓN: {e}")
+            return self.send_json(500, {"error": str(e)})
+        return self.send_json(404, {"error": "Ruta no encontrada"})
+
+    def _laptop(self, query: str):
+        raw_room = self._query_room(query)
+        try:
+            room_id = storage.validate_room_id(raw_room)
+        except ValueError:
+            room_id = storage.generate_room_id()
+            self.endpoint = "GET /laptop (redirect)"
+            return self._redirect(f"/laptop?room={room_id}")
+        if raw_room != room_id:
+            self.endpoint = "GET /laptop (redirect)"
+            return self._redirect(f"/laptop?room={room_id}")
+        return self._static("laptop.html")
+
+    def _static(self, name: str):
+        self.endpoint = f"GET /{name[:-5]}"
+        path = config.STATIC / name
+        if not path.is_file():
+            return self.send_json(404, {"error": f"Falta {name}"})
+        self._send(200, path.read_bytes(), _mime(path))
+
+    def _asset(self, rel: str):
+        self.endpoint = f"GET /assets/{rel}"
+        target = (config.STATIC / "assets" / unquote(rel)).resolve()
+        assets = (config.STATIC / "assets").resolve()
+        if assets not in target.parents or not target.is_file():
+            return self.send_json(404, {"error": "No encontrado"})
+        # opencv.js pesa ~9 MB: se cachea en el móvil una semana.
+        self._send(200, target.read_bytes(), _mime(target),
+                   cache="public, max-age=604800")
+
+    def _health(self):
+        self.endpoint = "GET /health"
+        port = self.server.server_address[1]
+        scheme = "https" if isinstance(self.connection, ssl.SSLSocket) else "http"
+        self.send_json(200, {
+            "ok": True,
+            "folder": str(config.DATA),
+            "port": port,
+            "scheme": scheme,
+        })
+
+    def _download(self, room_id: str, rel: str):
+        self.endpoint = "GET /download"
+        f = storage.resolve_file(room_id, unquote(rel))
+        self._send(200, f.read_bytes(), _mime(f), {
+            "Content-Disposition": f'attachment; filename="{f.name}"',
+        })
+
+    def _thumb(self, room_id: str, rel: str):
+        self.endpoint = "GET /thumb"
+        data, ctype = storage.thumb_bytes(room_id, unquote(rel))
+        self._send(200, data, ctype)
+
+    def _poll(self, room_id: str, token: str):
+        self.endpoint = "GET /phone/poll"
+        token = token.rsplit("/", 1)[-1]
+        if not token:
+            raise ValueError("Falta token de celular")
+        q = phones.register(room_id, token)
+        try:
+            return self.send_json(200, {"cmd": q.get(timeout=25)})
+        except queue.Empty:
+            return self.send_json(200, {"cmd": None})
+        finally:
+            phones.unregister(room_id, token, q)
+
+    # ---------------------------- POST -----------------------------
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parsed.query
+        routes = {
+            "/trigger": self._trigger,
+            "/upload": self._upload,
+            "/make-pdf": self._make_pdf,
+            "/delete": self._delete,
+            "/delete-all": self._delete_all,
+            "/rename": self._rename,
+        }
+        handler = routes.get(path)
+        if handler is None:
+            self.endpoint = f"POST {path}"
+            return self.send_json(404, {"error": "Ruta no encontrada"})
+        try:
+            return handler(query)
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        except FileNotFoundError:
+            return self.send_json(404, {"error": "No encontrado"})
+        except FileExistsError as e:
+            return self.send_json(400, {"error": str(e)})
+        except Exception as e:  # noqa: BLE001 - el cliente necesita un JSON
+            print(f"{self.endpoint} EXCEPCIÓN: {e}")
+            return self.send_json(500, {"error": str(e)})
+
+    def _trigger(self, query: str):
+        self.endpoint = "POST /trigger"
+        data = self._read_json()
+        room_id = self._require_room(query, data)
+        kind = data.get("kind", "doc")
+        if kind not in ("photo", "doc"):
+            kind = "doc"
+        mode = data.get("mode", config.DEFAULT_SCAN_MODE)
+        if mode not in config.SCAN_MODES:
+            mode = config.DEFAULT_SCAN_MODE
+
+        cmd = {"action": "capture", "kind": kind}
+        if kind == "doc":
+            cmd["mode"] = mode
+        sent = phones.push(room_id, cmd)
+        return self.send_json(200, {
+            "ok": True, "room": room_id, "sent": sent, "kind": kind,
+            "mode": mode if kind == "doc" else None,
+        })
+
+    def _upload(self, query: str):
+        self.endpoint = "POST /upload"
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > config.MAX_UPLOAD:
+            return self.send_json(413, {"error": "Archivo vacío o > 30 MB"})
+
+        body = self.rfile.read(length)
+        ctype = self.headers.get("Content-Type", "")
+        msg = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + ctype.encode("ascii", "replace")
+            + b"\r\nMIME-Version: 1.0\r\n\r\n" + body
+        )
+        if not msg.is_multipart():
+            return self.send_json(400, {"error": "Se esperaba multipart/form-data"})
+
+        fields: dict[str, str] = {}
+        upload: tuple[str, bytes] | None = None
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            payload = part.get_payload(decode=True) or b""
+            if name == "file" and part.get_content_disposition() == "form-data":
+                upload = (part.get_filename() or "captura.jpg", payload)
+            elif name:
+                fields[name] = payload.decode("utf-8", "replace")
+
+        room_id = self._require_room(query, fields)
+        if upload is None or not upload[1]:
+            return self.send_json(413, {"error": "Falta el campo file o está vacío"})
+
+        kind = fields.get("kind", "doc")
+        if kind not in ("photo", "doc"):
+            kind = "doc"
+        mode = fields.get("mode", config.DEFAULT_SCAN_MODE)
+        if mode not in config.SCAN_MODES:
+            mode = config.DEFAULT_SCAN_MODE
+
+        corners = None
+        raw_corners = (fields.get("corners") or "").strip()
+        if raw_corners:
+            try:
+                parsed = json.loads(raw_corners)
+                if isinstance(parsed, list) and len(parsed) == 4:
+                    corners = parsed
+            except json.JSONDecodeError:
+                corners = None
+
+        data = upload[1]
+        print(f"[upload:{room_id}] original={len(data)} bytes kind={kind} "
+              f"mode={mode} corners={'sí' if corners else 'no'}")
+
+        started = time.perf_counter()
+        if kind == "photo":
+            processed, err = photo.process_photo(
+                data, config.TARGET_PX, config.TARGET_KB
+            )
+        else:
+            processed, err = document.process_document(
+                data, config.SCAN_PX, config.TARGET_KB, mode=mode, corners=corners
+            )
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        if err or not processed:
+            return self.send_json(500, {"error": f"Procesando: {err}"})
+        print(f"[upload:{room_id}] procesado={len(processed) / 1024:.1f} KB en {elapsed_ms:.0f} ms")
+
+        jpg_path = storage.save_jpg(room_id, kind, processed)
+        pdf_name = None
+        if kind == "doc":
+            try:
+                pdf_name = storage.save_pdf(jpg_path, processed).name
+                print(f"[upload:{room_id}] PDF={pdf_name}")
+            except RuntimeError as e:
+                print(f"[upload:{room_id}] PDF omitido: {e}")
+
+        return self.send_json(200, {
+            "ok": True,
+            "room": room_id,
+            "filename": jpg_path.name,
+            "pdf": pdf_name,
+            "bytes": len(processed),
+            "kb": round(len(processed) / 1024, 1),
+            "kind": kind,
+            "mode": mode if kind == "doc" else None,
+        })
+
+    def _make_pdf(self, query: str):
+        self.endpoint = "POST /make-pdf"
+        data = self._read_json()
+        room_id = self._require_room(query, data)
+        rel = data.get("file", "")
+        if not rel:
+            return self.send_json(400, {"error": "Falta 'file'"})
+        src = storage.resolve_file(room_id, rel)
+        if src.suffix.lower() not in (".jpg", ".jpeg"):
+            return self.send_json(400, {"error": "Solo .jpg/.jpeg"})
+        pdf_path = storage.save_pdf(src, src.read_bytes())
+        size = pdf_path.stat().st_size / 1024
+        print(f"[make-pdf:{room_id}] {pdf_path.name} {size:.1f} KB")
+        return self.send_json(200, {"ok": True, "filename": pdf_path.name,
+                                    "size_kb": round(size, 1)})
+
+    def _delete(self, query: str):
+        self.endpoint = "POST /delete"
+        data = self._read_json()
+        room_id = self._require_room(query, data)
+        rel = data.get("file", "")
+        if not rel:
+            return self.send_json(400, {"error": "Falta 'file'"})
+        storage.delete(room_id, rel)
+        return self.send_json(200, {"ok": True})
+
+    def _delete_all(self, query: str):
+        self.endpoint = "POST /delete-all"
+        data = self._read_json()
+        room_id = self._require_room(query, data)
+        return self.send_json(200, {"ok": True, "deleted": storage.delete_all(room_id)})
+
+    def _rename(self, query: str):
+        self.endpoint = "POST /rename"
+        data = self._read_json()
+        room_id = self._require_room(query, data)
+        rel, new_name = data.get("file", ""), data.get("new_name", "")
+        if not rel or not new_name:
+            return self.send_json(400, {"error": "Faltan datos"})
+        dst = storage.rename(room_id, rel, new_name)
+        return self.send_json(200, {"ok": True, "new_name": dst.name})
+
+
+def main() -> None:
+    default_host = os.environ.get("HOST", "0.0.0.0")
+    default_port = int(os.environ.get("PORT", "8080"))
+
+    parser = argparse.ArgumentParser(description="Servidor del Escáner PC (Salas)")
+    parser.add_argument("--host", default=default_host)
+    parser.add_argument("--port", type=int, default=default_port)
+    parser.add_argument("--cert", help="certificado PEM para HTTPS (opcional)")
+    parser.add_argument("--key", help="clave PEM para HTTPS (opcional)")
+    args = parser.parse_args()
+
+    config.ensure_dirs()
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+
+    scheme = "http"
+    if args.cert and args.key:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(args.cert, args.key)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        scheme = "https"
+
+    print("=" * 60)
+    print("Escáner PC activo (modo multi-sala)")
+    print(f"  Escuchando: {scheme}://{args.host}:{args.port}")
+    print(f"  Local:      {scheme}://127.0.0.1:{args.port}/laptop")
+    print(f"  LAN:        {scheme}://{config.lan_ip()}:{args.port}/laptop")
+    print(f"  Archivos:   {config.DATA}/<room_id>/")
+    print(f"  Límites:    foto {config.TARGET_PX}px · escaneo {config.SCAN_PX}px · "
+          f"{config.TARGET_KB} KB · subida máx "
+          f"{config.MAX_UPLOAD // (1024 * 1024)} MB")
+    print(f"  Modos:      {' / '.join(config.SCAN_MODES)}")
+    print("=" * 60)
+
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServidor detenido.")
+    finally:
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()
