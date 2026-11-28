@@ -19,6 +19,8 @@ Cómo se quitan las líneas (y por qué no como antes):
 
 from __future__ import annotations
 
+import math
+
 import cv2
 import numpy as np
 
@@ -83,8 +85,47 @@ def enhance_gray(gray: np.ndarray) -> np.ndarray:
     return unsharp(levels(cleared), SHARPEN_AMOUNT)
 
 
-def enhance_color(bgr: np.ndarray) -> np.ndarray:
-    """Escaneo a color (original): misma limpieza de fondo y nitidez que ``enhance_gray``."""
+def _auto_gamma(l_chan: np.ndarray) -> np.ndarray:
+    """Aclara suavemente el canal L si la imagen está oscura (mediana < 175)."""
+    med = float(np.median(l_chan))
+    if med >= 175.0:
+        return l_chan
+    gamma = max(0.55, min(0.95, math.log(180.0 / 255.0) / math.log(max(med, 15.0) / 255.0)))
+    l_f = np.power(l_chan.astype(np.float32) / 255.0, gamma)
+    return np.clip(l_f * 255.0, 0, 255).astype(np.uint8)
+
+
+def enhance_color_natural(bgr: np.ndarray) -> np.ndarray:
+    """Imagen real a color: aclara si está oscura y da un contraste/nitidez suaves."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+
+    l_bright = _auto_gamma(l_chan)
+    l_f = l_bright.astype(np.float32) / 255.0
+    lo, hi = np.percentile(l_f, (1.0, 99.5))
+    if hi - lo > 0.15:
+        stretched = np.clip((l_f - lo) / (hi - lo) * 255.0, 0, 255).astype(np.uint8)
+        l_u8 = cv2.addWeighted(stretched, 0.55, l_bright, 0.45, 0)
+    else:
+        l_u8 = l_bright
+
+    l_sharp = unsharp(l_u8, 0.25)
+    return cv2.cvtColor(cv2.merge((l_sharp, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
+
+
+def enhance_color_clahe(bgr: np.ndarray) -> np.ndarray:
+    """Realce suave de iluminación y contraste local (CLAHE) conservando colores."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+    l_bright = _auto_gamma(l_chan)
+    clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8)).apply(l_bright)
+    blended = cv2.addWeighted(clahe, 0.6, l_bright, 0.4, 0)
+    l_sharp = unsharp(blended, 0.3)
+    return cv2.cvtColor(cv2.merge((l_sharp, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
+
+
+def enhance_color_clean(bgr: np.ndarray) -> np.ndarray:
+    """Escaneo a color con fondo blanco y eliminación de cuadrícula."""
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
     l_chan, a_chan, b_chan = cv2.split(lab)
 
@@ -101,6 +142,15 @@ def enhance_color(bgr: np.ndarray) -> np.ndarray:
     clean_l = unsharp(levels(norm_l), SHARPEN_AMOUNT)
     merged = cv2.merge((clean_l, a_chan, b_chan))
     return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
+
+def enhance_color(bgr: np.ndarray, variant: str = "natural") -> np.ndarray:
+    """Despacha el filtro de color para el modo original (natural, clahe, clean)."""
+    if variant == "clahe":
+        return enhance_color_clahe(bgr)
+    if variant == "clean":
+        return enhance_color_clean(bgr)
+    return enhance_color_natural(bgr)
 
 
 def clean_and_binarize(gray: np.ndarray) -> np.ndarray:

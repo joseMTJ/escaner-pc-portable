@@ -243,6 +243,11 @@ class Handler(BaseHTTPRequestHandler):
         cmd = {"action": "capture", "kind": kind}
         if kind == "doc":
             cmd["mode"] = mode
+            if mode == "original":
+                color_filter = data.get("filter", "natural")
+                if color_filter not in ("natural", "clahe", "clean"):
+                    color_filter = "natural"
+                cmd["filter"] = color_filter
         sent = phones.push(room_id, cmd)
         return self.send_json(200, {
             "ok": True, "room": room_id, "sent": sent, "kind": kind,
@@ -284,6 +289,9 @@ class Handler(BaseHTTPRequestHandler):
         mode = fields.get("mode", config.DEFAULT_SCAN_MODE)
         if mode not in config.SCAN_MODES:
             mode = config.DEFAULT_SCAN_MODE
+        color_filter = fields.get("filter", "natural")
+        if color_filter not in ("natural", "clahe", "clean"):
+            color_filter = "natural"
 
         corners = None
         raw_corners = (fields.get("corners") or "").strip()
@@ -304,9 +312,14 @@ class Handler(BaseHTTPRequestHandler):
             processed, err = photo.process_photo(
                 data, config.TARGET_PX, config.TARGET_KB
             )
+        elif mode == "original":
+            processed, err = document.process_document_original(
+                data, config.SCAN_PX, config.TARGET_KB, corners=corners,
+                color_filter=color_filter,
+            )
         else:
-            processed, err = document.process_document(
-                data, config.SCAN_PX, config.TARGET_KB, mode=mode, corners=corners
+            processed, err = document.process_document_gray(
+                data, config.SCAN_PX, config.TARGET_KB, corners=corners
             )
         elapsed_ms = (time.perf_counter() - started) * 1000
         if err or not processed:

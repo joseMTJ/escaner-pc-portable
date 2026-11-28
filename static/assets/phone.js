@@ -19,6 +19,7 @@ const ctx = canvas.getContext("2d");
 
 let pendingKind = null;
 let pendingMode = "gray";
+let pendingFilter = "natural";
 let view = null;              // {file, url, img, quad, detected, touched, busy}
 let dragging = -1;
 
@@ -39,6 +40,7 @@ function pick(kind, mode = "gray") {
   resetPreview();
   pendingKind = kind;
   pendingMode = mode;
+  pendingFilter = $("colorFilter") ? $("colorFilter").value : "natural";
   clearAlert();
   setStatus("Abriendo cámara…", false);
   $("cam").click();
@@ -274,6 +276,7 @@ async function upload() {
     fd.append("kind", kind);
     if (kind === "doc") {
       fd.append("mode", mode);
+      if (mode === "original") fd.append("filter", pendingFilter || "natural");
       if (corners) fd.append("corners", JSON.stringify(corners));
     }
 
@@ -317,6 +320,8 @@ async function waitForCommand() {
       if (view && !view.busy) resetPreview();
       pendingKind = j.cmd.kind || "doc";
       pendingMode = j.cmd.mode || "gray";
+      pendingFilter = j.cmd.filter || ($("colorFilter") ? $("colorFilter").value : "natural");
+      if ($("colorFilter") && j.cmd.filter) $("colorFilter").value = j.cmd.filter;
       $("cam").click(); // algunos navegadores lo permiten; si no, se avisa abajo
 
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);

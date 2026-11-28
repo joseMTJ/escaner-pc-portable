@@ -53,14 +53,17 @@ function initUI() {
 
 /* ------------------------------- disparo ----------------------------- */
 async function trigger(kind, mode = "gray") {
+  const filter = $("colorFilter") ? $("colorFilter").value : "natural";
   const label =
-    kind === "photo" ? "FOTO" : mode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
+    kind === "photo" ? "FOTO" : mode === "original" ? `ESCANEO (ORIGINAL: ${filter})` : "ESCANEO";
   setStatus(`Pidiendo ${label} al celular…`);
   try {
+    const payload = { room: roomId, kind, mode };
+    if (kind === "doc" && mode === "original") payload.filter = filter;
     const r = await fetch(`/trigger?${roomQuery}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room: roomId, kind, mode }),
+      body: JSON.stringify(payload),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);

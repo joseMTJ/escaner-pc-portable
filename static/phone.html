@@ -30,6 +30,14 @@
     <button class="btn-green" id="btnPhoto">📷 Enviar FOTO (600×600)</button>
     <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
     <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
+  <div style="margin:6px 0 8px;display:flex;align-items:center;gap:8px">
+    <label for="colorFilter" style="font-size:13px;white-space:nowrap">Filtro original:</label>
+    <select id="colorFilter" style="flex:1;padding:6px 8px">
+      <option value="natural">Real + auto brillo/contraste</option>
+      <option value="clahe">Realce suave (CLAHE)</option>
+      <option value="clean">Fondo blanco (limpio)</option>
+    </select>
+  </div>
     <input id="cam" type="file" accept="image/*" capture="environment">
     <div id="status" class="status">Esperando orden de la laptop…</div>
   </div>
