@@ -53,14 +53,21 @@ function initUI() {
 
 /* ------------------------------- disparo ----------------------------- */
 async function trigger(kind, mode = "gray") {
+  const filter = $("colorFilter") ? $("colorFilter").value : "natural";
+  const isCi = kind === "ci";
   const label =
-    kind === "photo" ? "FOTO" : mode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
+    isCi ? "CI" :
+    kind === "photo" ? "FOTO" :
+    mode === "original" ? `ESCANEO (ORIGINAL: ${filter})` : "ESCANEO";
   setStatus(`Pidiendo ${label} al celular…`);
   try {
+    const payload = { room: roomId, kind: isCi ? "ci" : kind, mode: isCi ? "ci" : mode };
+    if (!isCi && kind === "doc" && mode === "original") payload.filter = filter;
+    if (isCi) payload.filter = filter;
     const r = await fetch(`/trigger?${roomQuery}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room: roomId, kind, mode }),
+      body: JSON.stringify(payload),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
@@ -176,6 +183,7 @@ $("btnNewRoom").addEventListener("click", () => {
 $("btnPhoto").addEventListener("click", () => trigger("photo"));
 $("btnDoc").addEventListener("click", () => trigger("doc", "gray"));
 $("btnOriginal").addEventListener("click", () => trigger("doc", "original"));
+$("btnCI").addEventListener("click", () => trigger("ci", "ci"));
 $("btnDeleteAll").addEventListener("click", deleteAll);
 
 $("gallery").addEventListener("click", (ev) => {

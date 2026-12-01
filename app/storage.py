@@ -24,8 +24,8 @@ _SAFE_ROOM = re.compile(r"^[A-Za-z0-9_-]{3,24}$")
 _ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _THUMB_PX = 96
 
-# Subcarpetas dentro de cada sala: data/<room_id>/Fotos y data/<room_id>/Documentos
-_ROOM_FOLDERS = {"photo": "Fotos", "doc": "Documentos"}
+# Subcarpetas dentro de cada sala: data/<room_id>/Fotos, Documentos y CI
+_ROOM_FOLDERS = {"photo": "Fotos", "doc": "Documentos", "ci": "CI"}
 
 _PDF_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">
 <rect width="96" height="96" fill="#7a2e2e"/>
@@ -130,6 +130,14 @@ def save_pdf(path_jpg: Path, data: bytes) -> Path:
             f"No se pudo bajar el PDF de {TARGET_KB} KB (último: {size:.0f} KB)"
         )
     return pdf_path
+
+
+def save_ci_pdf(room_id: str, pdf_bytes: bytes) -> Path:
+    """Guarda un PDF de CI ya compuesto en ``data/<room_id>/CI/``."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = _folder(room_id, "ci") / f"CI_{stamp}_{uuid.uuid4().hex[:6]}.pdf"
+    path.write_bytes(pdf_bytes)
+    return path
 
 
 # ---------------------------------------------------------------------------

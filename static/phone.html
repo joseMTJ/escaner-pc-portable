@@ -30,8 +30,34 @@
     <button class="btn-green" id="btnPhoto">📷 Enviar FOTO (600×600)</button>
     <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
     <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
+    <button class="btn-green" id="btnCIStart" style="background:#7c3aed">🪪 Escanear documento CI</button>
+  <div style="margin:6px 0 8px;display:flex;align-items:center;gap:8px">
+    <label for="colorFilter" style="font-size:13px;white-space:nowrap">Filtro original:</label>
+    <select id="colorFilter" style="flex:1;padding:6px 8px">
+      <option value="natural">Real + auto brillo/contraste</option>
+      <option value="clahe">Realce suave (CLAHE)</option>
+      <option value="clean">Fondo blanco (limpio)</option>
+    </select>
+  </div>
     <input id="cam" type="file" accept="image/*" capture="environment">
     <div id="status" class="status">Esperando orden de la laptop…</div>
+  </div>
+
+  <div class="card" id="cardCI" hidden>
+    <div class="card-head">
+      <b id="ciStepLabel">Paso 1/2 — Fotografía la CARA del CI</b>
+      <small class="muted" id="ciHint">Coloca el CI sobre fondo oscuro.</small>
+    </div>
+    <div class="preview-wrap" id="ciPreviewWrap" hidden>
+      <canvas id="ciCanvas"></canvas>
+    </div>
+    <div id="ciActions" hidden>
+      <button class="btn-green" id="btnCIUse">✅ Usar esta foto</button>
+      <button class="btn-gray" id="btnCIRetry">↺ Repetir</button>
+    </div>
+    <button class="btn-blue btn-block" id="btnCICapture">📷 Fotografiar</button>
+    <button class="btn-gray btn-block" id="btnCICancel">✕ Cancelar</button>
+    <div id="ciStatus" class="status"></div>
   </div>
 
   <div class="card" id="cardPreview" hidden>

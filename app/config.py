@@ -12,8 +12,9 @@ TARGET_KB = 500
 MAX_UPLOAD = 30 * 1024 * 1024
 
 # Modos de escaneo: "gray" = fondo blanco con trazos completos (apuntes),
-# "original" = misma limpieza y nitidez conservando los colores del documento.
-SCAN_MODES = ("gray", "original")
+# "original" = misma limpieza y nitidez conservando los colores del documento,
+# "ci" = modo cedula de identidad (dos caras, PDF A4).
+SCAN_MODES = ("gray", "original", "ci")
 DEFAULT_SCAN_MODE = "gray"
 
 ROOT = Path(__file__).resolve().parent.parent

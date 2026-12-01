@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import config, phones, storage
-from .imaging import document, photo
+from .imaging import ci as ci_mod, document, photo
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -208,6 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "/trigger": self._trigger,
             "/upload": self._upload,
+            "/upload-ci": self._upload_ci,
             "/make-pdf": self._make_pdf,
             "/delete": self._delete,
             "/delete-all": self._delete_all,
@@ -243,6 +244,11 @@ class Handler(BaseHTTPRequestHandler):
         cmd = {"action": "capture", "kind": kind}
         if kind == "doc":
             cmd["mode"] = mode
+            if mode == "original":
+                color_filter = data.get("filter", "natural")
+                if color_filter not in ("natural", "clahe", "clean"):
+                    color_filter = "natural"
+                cmd["filter"] = color_filter
         sent = phones.push(room_id, cmd)
         return self.send_json(200, {
             "ok": True, "room": room_id, "sent": sent, "kind": kind,
@@ -284,6 +290,9 @@ class Handler(BaseHTTPRequestHandler):
         mode = fields.get("mode", config.DEFAULT_SCAN_MODE)
         if mode not in config.SCAN_MODES:
             mode = config.DEFAULT_SCAN_MODE
+        color_filter = fields.get("filter", "natural")
+        if color_filter not in ("natural", "clahe", "clean"):
+            color_filter = "natural"
 
         corners = None
         raw_corners = (fields.get("corners") or "").strip()
@@ -304,9 +313,14 @@ class Handler(BaseHTTPRequestHandler):
             processed, err = photo.process_photo(
                 data, config.TARGET_PX, config.TARGET_KB
             )
+        elif mode == "original":
+            processed, err = document.process_document_original(
+                data, config.SCAN_PX, config.TARGET_KB, corners=corners,
+                color_filter=color_filter,
+            )
         else:
-            processed, err = document.process_document(
-                data, config.SCAN_PX, config.TARGET_KB, mode=mode, corners=corners
+            processed, err = document.process_document_gray(
+                data, config.SCAN_PX, config.TARGET_KB, corners=corners
             )
         elapsed_ms = (time.perf_counter() - started) * 1000
         if err or not processed:
@@ -374,6 +388,81 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Faltan datos"})
         dst = storage.rename(room_id, rel, new_name)
         return self.send_json(200, {"ok": True, "new_name": dst.name})
+
+    def _upload_ci(self, query: str):
+        """Recibe frente + reverso del CI en un solo multipart y genera el PDF A4."""
+        self.endpoint = "POST /upload-ci"
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > config.MAX_UPLOAD * 2:
+            return self.send_json(413, {"error": "Archivo vacío o demasiado grande"})
+
+        body = self.rfile.read(length)
+        ctype = self.headers.get("Content-Type", "")
+        msg = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + ctype.encode("ascii", "replace")
+            + b"\r\nMIME-Version: 1.0\r\n\r\n" + body
+        )
+        if not msg.is_multipart():
+            return self.send_json(400, {"error": "Se esperaba multipart/form-data"})
+
+        fields: dict[str, str] = {}
+        files: dict[str, bytes] = {}
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            payload = part.get_payload(decode=True) or b""
+            if name in ("front", "back") and part.get_content_disposition() == "form-data":
+                files[name] = payload
+            elif name:
+                fields[name] = payload.decode("utf-8", "replace")
+
+        room_id = self._require_room(query, fields)
+        front = files.get("front")
+        back = files.get("back")
+        if not front or not back:
+            return self.send_json(400, {"error": "Se necesitan los campos 'front' y 'back'"})
+
+        color_filter = fields.get("filter", "natural")
+        if color_filter not in ("natural", "clahe", "clean"):
+            color_filter = "natural"
+
+        corners_front = None
+        corners_back = None
+        try:
+            raw_cf = (fields.get("corners_front") or "").strip()
+            if raw_cf:
+                parsed = json.loads(raw_cf)
+                if isinstance(parsed, list) and len(parsed) == 4:
+                    corners_front = parsed
+            raw_cb = (fields.get("corners_back") or "").strip()
+            if raw_cb:
+                parsed = json.loads(raw_cb)
+                if isinstance(parsed, list) and len(parsed) == 4:
+                    corners_back = parsed
+        except json.JSONDecodeError:
+            pass
+
+        print(f"[upload-ci:{room_id}] front={len(front)} B back={len(back)} B filter={color_filter}")
+        started = time.perf_counter()
+
+        front_bytes, err = ci_mod.process_ci_side(front, corners_front, color_filter)
+        if err or not front_bytes:
+            return self.send_json(500, {"error": f"Frente CI: {err}"})
+
+        back_bytes, err = ci_mod.process_ci_side(back, corners_back, color_filter)
+        if err or not back_bytes:
+            return self.send_json(500, {"error": f"Reverso CI: {err}"})
+
+        pdf_bytes, size_kb = ci_mod.compose_ci_pdf(front_bytes, back_bytes, config.TARGET_KB)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        print(f"[upload-ci:{room_id}] PDF={size_kb:.1f} KB en {elapsed_ms:.0f} ms")
+
+        pdf_path = storage.save_ci_pdf(room_id, pdf_bytes)
+        return self.send_json(200, {
+            "ok": True,
+            "room": room_id,
+            "filename": pdf_path.name,
+            "size_kb": round(size_kb, 1),
+        })
 
 
 def main() -> None:

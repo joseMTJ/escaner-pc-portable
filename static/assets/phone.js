@@ -9,6 +9,8 @@ const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const POLL_RETRY_MS = 500;
 const CV_TIMEOUT_MS = 15000;
 const DETECT_MAX = 900;       // lado mayor para detectar esquinas en el móvil
+const UPLOAD_MAX = 2000;      // lado mayor antes de subir al servidor
+const UPLOAD_QUALITY = 0.92;  // calidad JPEG en la redimensión previa
 const HANDLE_HIT = 30;        // radio de toque de cada esquina (px de canvas)
 const DEFAULT_QUAD = [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]];
 
@@ -17,6 +19,7 @@ const ctx = canvas.getContext("2d");
 
 let pendingKind = null;
 let pendingMode = "gray";
+let pendingFilter = "natural";
 let view = null;              // {file, url, img, quad, detected, touched, busy}
 let dragging = -1;
 
@@ -37,6 +40,7 @@ function pick(kind, mode = "gray") {
   resetPreview();
   pendingKind = kind;
   pendingMode = mode;
+  pendingFilter = $("colorFilter") ? $("colorFilter").value : "natural";
   clearAlert();
   setStatus("Abriendo cámara…", false);
   $("cam").click();
@@ -210,10 +214,43 @@ function setBusy(busy) {
   }
 }
 
+async function prepareUploadFile(file, existingImg = null) {
+  let img = existingImg;
+  let tempUrl = null;
+  try {
+    if (!img) {
+      tempUrl = URL.createObjectURL(file);
+      img = new Image();
+      img.src = tempUrl;
+      if (img.decode) await img.decode();
+      else await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+    }
+
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const maxDim = Math.max(w, h);
+    if (!maxDim || maxDim <= UPLOAD_MAX) return file;
+
+    const scale = UPLOAD_MAX / maxDim;
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(w * scale));
+    out.height = Math.max(1, Math.round(h * scale));
+    out.getContext("2d").drawImage(img, 0, 0, out.width, out.height);
+
+    const blob = await new Promise((res) => out.toBlob(res, "image/jpeg", UPLOAD_QUALITY));
+    if (!blob || blob.size >= file.size) return file;
+    return blob;
+  } catch (e) {
+    return file;
+  } finally {
+    if (tempUrl) URL.revokeObjectURL(tempUrl);
+  }
+}
+
 async function upload() {
   const kind = pendingKind || "doc";
-  const file = (view && view.file) || $("cam").files[0];
-  if (!file) return;
+  const rawFile = (view && view.file) || $("cam").files[0];
+  if (!rawFile) return;
 
   const mode = kind === "photo" ? "gray" : pendingMode;
   const label =
@@ -225,16 +262,21 @@ async function upload() {
     corners = view.quad.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
   }
 
-  setStatus(`Subiendo ${label}… ${(file.size / 1024 / 1024).toFixed(2)} MB`, false);
+  setStatus(`Optimizando ${label}…`, false);
   setBusy(true);
 
   try {
+    const existingImg = view && view.file === rawFile ? view.img : null;
+    const file = await prepareUploadFile(rawFile, existingImg);
+    setStatus(`Subiendo ${label}… ${(file.size / 1024 / 1024).toFixed(2)} MB`, false);
+
     const fd = new FormData();
     fd.append("room", roomId);
-    fd.append("file", file, file.name || "captura.jpg");
+    fd.append("file", file, rawFile.name || "captura.jpg");
     fd.append("kind", kind);
     if (kind === "doc") {
       fd.append("mode", mode);
+      if (mode === "original") fd.append("filter", pendingFilter || "natural");
       if (corners) fd.append("corners", JSON.stringify(corners));
     }
 
@@ -257,10 +299,8 @@ async function upload() {
 async function onFile() {
   const file = $("cam").files[0];
   if (!file) return;
-  if ((pendingKind || "doc") === "photo") {
-    await upload();
-    return;
-  }
+  if (ciStep > 0) { await ciOpenPreview(file); return; }   // modo CI
+  if ((pendingKind || "doc") === "photo") { await upload(); return; }
   await openPreview(file);
 }
 
@@ -275,26 +315,37 @@ async function waitForCommand() {
     $("conn").textContent = "Conectado con la laptop";
 
     if (j.cmd && j.cmd.action === "capture") {
-      if (view && !view.busy) resetPreview();
-      pendingKind = j.cmd.kind || "doc";
-      pendingMode = j.cmd.mode || "gray";
-      $("cam").click(); // algunos navegadores lo permiten; si no, se avisa abajo
+      if (j.cmd.kind === "ci") {
+        // Modo escaneo CI — flujo de dos pasos
+        pendingFilter = j.cmd.filter || ($("colorFilter") ? $("colorFilter").value : "natural");
+        if ($("cardCI").hidden) enterCIMode(pendingFilter);
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        document.body.classList.add("alert");
+        $("ciStatus").textContent = "🔔 La laptop pide escanear el CI.";
+      } else {
+        if (view && !view.busy) resetPreview();
+        pendingKind = j.cmd.kind || "doc";
+        pendingMode = j.cmd.mode || "gray";
+        pendingFilter = j.cmd.filter || ($("colorFilter") ? $("colorFilter").value : "natural");
+        if ($("colorFilter") && j.cmd.filter) $("colorFilter").value = j.cmd.filter;
+        $("cam").click(); // algunos navegadores lo permiten; si no, se avisa abajo
 
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-      document.body.classList.add("alert");
-      $("cardButtons").classList.add("alert");
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        document.body.classList.add("alert");
+        $("cardButtons").classList.add("alert");
 
-      const tipo =
-        pendingKind === "photo" ? "FOTO" : pendingMode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
-      setStatus(`🔔 La laptop pide ${tipo}. Toca aquí para abrir la cámara.`, true);
+        const tipo =
+          pendingKind === "photo" ? "FOTO" : pendingMode === "original" ? "ESCANEO (ORIGINAL)" : "ESCANEO";
+        setStatus(`🔔 La laptop pide ${tipo}. Toca aquí para abrir la cámara.`, true);
 
-      const btn =
-        pendingKind === "photo" ? $("btnPhoto") : pendingMode === "original" ? $("btnOriginal") : $("btnDoc");
-      const original = btn.innerHTML;
-      btn.innerHTML = `👇 TOCA AQUÍ PARA ${tipo}`;
-      setTimeout(() => {
-        if (btn.innerHTML.includes("TOCA AQUÍ")) btn.innerHTML = original;
-      }, 10000);
+        const btn =
+          pendingKind === "photo" ? $("btnPhoto") : pendingMode === "original" ? $("btnOriginal") : $("btnDoc");
+        const original = btn.innerHTML;
+        btn.innerHTML = `👇 TOCA AQUÍ PARA ${tipo}`;
+        setTimeout(() => {
+          if (btn.innerHTML.includes("TOCA AQUÍ")) btn.innerHTML = original;
+        }, 10000);
+      }
     }
   } catch (e) {
     $("dot").classList.remove("on");
@@ -359,6 +410,198 @@ $("roomForm").addEventListener("submit", (ev) => {
   const next = $("roomInput").value.trim();
   if (next) location.href = `/phone?room=${encodeURIComponent(next)}`;
 });
+
+/* ========================= CI FLOW ========================= */
+let ciStep = 0;          // 0=inactivo, 1=cara, 2=reverso
+let ciFrontFile = null;
+let ciFrontCorners = null;
+let ciBackFile = null;
+let ciBackCorners = null;
+let ciDragging = -1;
+let ciView = null;       // {file, url, img, quad, detected, touched}
+
+const ciCanvas = $("ciCanvas");
+const ciCtx = ciCanvas ? ciCanvas.getContext("2d") : null;
+
+function enterCIMode(filterVal) {
+  ciStep = 1;
+  ciFrontFile = null; ciFrontCorners = null;
+  ciBackFile = null;  ciBackCorners = null;
+  ciView = null;
+  if (filterVal && $("colorFilter")) $("colorFilter").value = filterVal;
+  $("cardButtons").hidden = true;
+  $("cardPreview").hidden = true;
+  $("cardCI").hidden = false;
+  $("ciPreviewWrap").hidden = true;
+  $("ciActions").hidden = true;
+  $("ciStepLabel").textContent = "Paso 1/2 — Fotografía la CARA del CI";
+  $("ciHint").textContent = "Coloca el CI sobre fondo oscuro.";
+  $("ciStatus").textContent = "";
+  $("btnCICapture").disabled = false;
+  $("btnCICancel").disabled = false;
+}
+
+function exitCIMode() {
+  if (ciView && ciView.url) URL.revokeObjectURL(ciView.url);
+  ciView = null; ciStep = 0;
+  $("cardCI").hidden = true;
+  $("cardButtons").hidden = false;
+  clearAlert();
+}
+
+async function ciOpenPreview(file) {
+  if (ciView && ciView.url) URL.revokeObjectURL(ciView.url);
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = url;
+  try {
+    if (img.decode) await img.decode();
+    else await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+  } catch {
+    URL.revokeObjectURL(url);
+    $("ciStatus").textContent = "❌ No se pudo leer la foto";
+    return;
+  }
+  ciView = { file, url, img, quad: DEFAULT_QUAD.map(p => p.slice()), detected: false, touched: false };
+  const scale = Math.min(1, DETECT_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  ciCanvas.width  = Math.max(1, Math.round(img.naturalWidth  * scale));
+  ciCanvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  $("ciPreviewWrap").hidden = false;
+  $("ciActions").hidden = false;
+  $("ciHint").textContent = "Detectando esquinas del CI…";
+  ciDraw();
+
+  const ready = await waitForCv();
+  if (!ciView || ciView.img !== img) return;
+  const quad = ready ? detectQuad(img) : null;
+  if (validateQuad(quad)) {
+    ciView.quad = quad; ciView.detected = true;
+    $("ciHint").textContent = "Esquinas detectadas. Ajusta si hace falta.";
+  } else {
+    $("ciHint").textContent = "No se detectó el CI. Ajusta las esquinas manualmente.";
+  }
+  ciDraw();
+}
+
+function ciDraw() {
+  if (!ciCtx || !ciView) return;
+  ciCtx.clearRect(0, 0, ciCanvas.width, ciCanvas.height);
+  ciCtx.drawImage(ciView.img, 0, 0, ciCanvas.width, ciCanvas.height);
+  const q = ciView.quad;
+  if (!q) return;
+  const pts = q.map(([x, y]) => [x * ciCanvas.width, y * ciCanvas.height]);
+  const color = ciView.detected ? "#22c55e" : "#fbbf24";
+  ciCtx.beginPath();
+  pts.forEach(([x, y], i) => i ? ciCtx.lineTo(x, y) : ciCtx.moveTo(x, y));
+  ciCtx.closePath();
+  ciCtx.fillStyle = "rgba(124,58,237,.12)"; ciCtx.fill();
+  ciCtx.lineWidth = Math.max(2, ciCanvas.width / 280);
+  ciCtx.strokeStyle = color; ciCtx.stroke();
+  const r = Math.max(7, ciCanvas.width / 70);
+  for (const [x, y] of pts) {
+    ciCtx.beginPath(); ciCtx.arc(x, y, r, 0, Math.PI * 2);
+    ciCtx.fillStyle = "#fff"; ciCtx.fill();
+    ciCtx.lineWidth = Math.max(2, r / 4); ciCtx.strokeStyle = color; ciCtx.stroke();
+  }
+}
+
+// Arrastre de esquinas en el canvas CI
+ciCanvas && ciCanvas.addEventListener("pointerdown", ev => {
+  if (!ciView || !ciView.quad) return;
+  const rect = ciCanvas.getBoundingClientRect();
+  const px = (ev.clientX - rect.left) * ciCanvas.width  / rect.width;
+  const py = (ev.clientY - rect.top)  * ciCanvas.height / rect.height;
+  let best = -1, bestDist = HANDLE_HIT;
+  ciView.quad.forEach(([x, y], i) => {
+    const d = Math.hypot(x * ciCanvas.width - px, y * ciCanvas.height - py);
+    if (d < bestDist) { bestDist = d; best = i; }
+  });
+  if (best < 0) return;
+  ciDragging = best;
+  try { ciCanvas.setPointerCapture(ev.pointerId); } catch {}
+  ev.preventDefault();
+});
+ciCanvas && ciCanvas.addEventListener("pointermove", ev => {
+  if (ciDragging < 0 || !ciView) return;
+  const rect = ciCanvas.getBoundingClientRect();
+  ciView.quad[ciDragging] = [
+    Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
+    Math.min(1, Math.max(0, (ev.clientY - rect.top)  / rect.height)),
+  ];
+  ciView.touched = true; ciDraw(); ev.preventDefault();
+});
+["pointerup", "pointercancel"].forEach(t =>
+  ciCanvas && ciCanvas.addEventListener(t, () => { ciDragging = -1; }));
+
+async function ciConfirm() {
+  if (!ciView) return;
+  const corners = (ciView.detected || ciView.touched)
+    ? ciView.quad.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)])
+    : null;
+
+  if (ciStep === 1) {
+    ciFrontFile    = await prepareUploadFile(ciView.file, ciView.img);
+    ciFrontCorners = corners;
+    ciStep = 2;
+    if (ciView.url) URL.revokeObjectURL(ciView.url);
+    ciView = null;
+    $("ciPreviewWrap").hidden = true;
+    $("ciActions").hidden = true;
+    $("ciStepLabel").textContent = "Paso 2/2 — Fotografía el REVERSO del CI";
+    $("ciHint").textContent = "Dale la vuelta al CI y fotografía el reverso.";
+    $("ciStatus").textContent = "✅ Cara guardada. Ahora fotografía el reverso.";
+    $("cam").value = "";
+  } else {
+    ciBackFile    = await prepareUploadFile(ciView.file, ciView.img);
+    ciBackCorners = corners;
+    await uploadCI();
+  }
+}
+
+async function uploadCI() {
+  $("ciStatus").textContent = "⏳ Generando PDF del CI…";
+  for (const id of ["btnCIUse","btnCIRetry","btnCICapture","btnCICancel"]) $$(id).disabled = true;
+  try {
+    const filter = $("colorFilter") ? $("colorFilter").value : "natural";
+    const fd = new FormData();
+    fd.append("room",  roomId);
+    fd.append("front", ciFrontFile, "ci_front.jpg");
+    fd.append("back",  ciBackFile,  "ci_back.jpg");
+    fd.append("filter", filter);
+    if (ciFrontCorners) fd.append("corners_front", JSON.stringify(ciFrontCorners));
+    if (ciBackCorners)  fd.append("corners_back",  JSON.stringify(ciBackCorners));
+    const r = await fetch(`/upload-ci?${roomQuery}`, { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    $("ciStatus").textContent = `✅ PDF generado: ${j.filename} (${j.size_kb} KB)`;
+    setTimeout(exitCIMode, 3000);
+  } catch (e) {
+    $("ciStatus").textContent = "❌ Error: " + e.message;
+    for (const id of ["btnCIUse","btnCIRetry","btnCICapture","btnCICancel"]) $$(id).disabled = false;
+  }
+}
+
+// Helper: $(id) puede devolver null si el elemento no existe aún;
+// para los botones CI usamos $$ que sólo accede cuando ya existe.
+function $$(id) { return document.getElementById(id); }
+
+$("btnCIStart") && $("btnCIStart").addEventListener("click", () =>
+  enterCIMode($("colorFilter") ? $("colorFilter").value : "natural"));
+$("btnCICapture") && $("btnCICapture").addEventListener("click", () => {
+  $("cam").value = "";
+  $("cam").click();
+});
+$("btnCIUse")    && $("btnCIUse").addEventListener("click", ciConfirm);
+$("btnCIRetry")  && $("btnCIRetry").addEventListener("click", () => {
+  if (ciView && ciView.url) URL.revokeObjectURL(ciView.url);
+  ciView = null;
+  $("ciPreviewWrap").hidden = true;
+  $("ciActions").hidden = true;
+  $("ciStatus").textContent = "";
+  $("cam").value = "";
+  $("cam").click();
+});
+$("btnCICancel") && $("btnCICancel").addEventListener("click", exitCIMode);
 
 if (!roomId) {
   $("cardRoom").hidden = false;
