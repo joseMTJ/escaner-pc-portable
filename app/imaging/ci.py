@@ -43,7 +43,7 @@ def process_ci_side(
     color_filter: str = "natural",
 ) -> tuple[bytes | None, str | None]:
     """Procesa una cara del CI: warp, auto-brillo/contraste, nitidez, color."""
-    warped, err = _prepare_warped(image_bytes, corners)
+    warped, err = _prepare_warped(image_bytes, corners, is_card=True)
     if err or warped is None:
         return None, err
 

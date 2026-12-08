@@ -68,38 +68,14 @@ function waitForCv(timeout = CV_TIMEOUT_MS) {
 }
 
 /* ------------------------ detección de la hoja ----------------------- */
-function detectQuad(img) {
-  if (typeof jscanify === "undefined") return null;
-
-  const scale = Math.min(
-    1,
-    DETECT_MAX / Math.max(img.naturalWidth, img.naturalHeight)
-  );
-  const w = Math.max(1, Math.round(img.naturalWidth * scale));
-  const h = Math.max(1, Math.round(img.naturalHeight * scale));
-
-  const scratch = document.createElement("canvas");
-  scratch.width = w;
-  scratch.height = h;
-  scratch.getContext("2d").drawImage(img, 0, 0, w, h);
-
-  const mat = cv.imread(scratch);
-  let contour = null;
+function detectQuad(img, isCard = false) {
+  if (typeof DocumentDetector === "undefined" || typeof cv === "undefined" || !cv.Mat) {
+    return null;
+  }
   try {
-    const scanner = new jscanify();
-    contour = scanner.findPaperContour(mat);
-    // findPaperContour ya liberó el MatVector: puede devolver un Mat vacío.
-    if (!contour || !contour.data32S || contour.data32S.length < 8) return null;
-
-    const p = scanner.getCornerPoints(contour);
-    const pts = [p.topLeftCorner, p.topRightCorner, p.bottomRightCorner, p.bottomLeftCorner];
-    if (pts.some((q) => !q || !Number.isFinite(q.x) || !Number.isFinite(q.y))) return null;
-    return pts.map((q) => [q.x / w, q.y / h]);
+    return DocumentDetector.detectFromImage(cv, img, { isCard });
   } catch (e) {
     return null;
-  } finally {
-    if (contour) contour.delete();
-    mat.delete();
   }
 }
 
@@ -473,7 +449,7 @@ async function ciOpenPreview(file) {
 
   const ready = await waitForCv();
   if (!ciView || ciView.img !== img) return;
-  const quad = ready ? detectQuad(img) : null;
+  const quad = ready ? detectQuad(img, true) : null;
   if (validateQuad(quad)) {
     ciView.quad = quad; ciView.detected = true;
     $("ciHint").textContent = "Esquinas detectadas. Ajusta si hace falta.";
