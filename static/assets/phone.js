@@ -9,8 +9,8 @@ const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const POLL_RETRY_MS = 500;
 const CV_TIMEOUT_MS = 15000;
 const DETECT_MAX = 900;       // lado mayor para detectar esquinas en el móvil
-const UPLOAD_MAX = 2000;      // lado mayor antes de subir al servidor
-const UPLOAD_QUALITY = 0.92;  // calidad JPEG en la redimensión previa
+const UPLOAD_MAX = 3000;      // lado mayor antes de subir al servidor
+const UPLOAD_QUALITY = 0.94;  // calidad JPEG en la redimensión previa
 const HANDLE_HIT = 30;        // radio de toque de cada esquina (px de canvas)
 const DEFAULT_QUAD = [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]];
 

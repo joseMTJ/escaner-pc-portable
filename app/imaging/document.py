@@ -646,7 +646,7 @@ def _prepare_warped(image_bytes: bytes, corners=None, *, is_card: bool = False) 
 
 def process_document_gray(
     image_bytes: bytes,
-    target_size: int = 2000,
+    target_size: int = 2800,
     max_kb: int = 500,
     corners=None,
 ) -> tuple[bytes | None, str | None]:
@@ -664,7 +664,7 @@ def process_document_gray(
 
 def process_document_original(
     image_bytes: bytes,
-    target_size: int = 2000,
+    target_size: int = 2800,
     max_kb: int = 500,
     corners=None,
     color_filter: str = "natural",
@@ -685,7 +685,7 @@ def process_document_original(
 
 def process_document(
     image_bytes: bytes,
-    target_size: int = 2000,
+    target_size: int = 2800,
     max_kb: int = 500,
     mode: str = "gray",
     corners=None,
