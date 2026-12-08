@@ -42,6 +42,7 @@ function pick(kind, mode = "gray") {
   pendingMode = mode;
   pendingFilter = $("colorFilter") ? $("colorFilter").value : "natural";
   clearAlert();
+  if (kind === "doc") warmMlDetector();
   setStatus("Abriendo cámara…", false);
   $("cam").click();
 }
@@ -68,14 +69,71 @@ function waitForCv(timeout = CV_TIMEOUT_MS) {
 }
 
 /* ------------------------ detección de la hoja ----------------------- */
-function detectQuad(img, isCard = false) {
-  if (typeof DocumentDetector === "undefined" || typeof cv === "undefined" || !cv.Mat) {
-    return null;
+const ML_ASSET_BASE = "/assets/ml/";
+let mlModulePromise = null;
+let mlWarmPromise = null;
+
+function loadMlDetector() {
+  if (!mlModulePromise) {
+    mlModulePromise = import("/assets/ml/scanic-mlDetector.js").catch((e) => {
+      mlModulePromise = null;
+      throw e;
+    });
   }
+  return mlModulePromise;
+}
+
+function warmMlDetector() {
+  if (mlWarmPromise) return mlWarmPromise;
+  mlWarmPromise = loadMlDetector()
+    .then((m) => m.initializeMl({ assetBaseUrl: ML_ASSET_BASE }))
+    .catch(() => { mlWarmPromise = null; });
+  return mlWarmPromise;
+}
+
+async function detectWithMl(img, isCard = false) {
   try {
-    return DocumentDetector.detectFromImage(cv, img, { isCard });
+    const { detectDocumentMl } = await loadMlDetector();
+    const res = await detectDocumentMl(img, { assetBaseUrl: ML_ASSET_BASE, minScore: 0.45 });
+    if (!res || !res.success || !res.corners) return null;
+    const nw = img.naturalWidth || img.width;
+    const nh = img.naturalHeight || img.height;
+    if (!nw || !nh) return null;
+    const { topLeft, topRight, bottomRight, bottomLeft } = res.corners;
+    const rawQuad = [
+      [topLeft.x / nw, topLeft.y / nh],
+      [topRight.x / nw, topRight.y / nh],
+      [bottomRight.x / nw, bottomRight.y / nh],
+      [bottomLeft.x / nw, bottomLeft.y / nh],
+    ];
+    if (typeof DocumentDetector !== "undefined" && DocumentDetector.refineFromNormalizedQuad) {
+      const cvReady = typeof cv !== "undefined" && cv && cv.Mat ? cv : null;
+      return DocumentDetector.refineFromNormalizedQuad(cvReady, img, rawQuad, { isCard });
+    }
+    return validateQuad(rawQuad) ? rawQuad : null;
   } catch (e) {
     return null;
+  }
+}
+
+async function detectQuad(img, isCard = false) {
+  const mlQuad = await detectWithMl(img, isCard);
+  if (validateQuad(mlQuad)) {
+    return { quad: mlQuad, source: "ia" };
+  }
+
+  const ready = await waitForCv();
+  if (!ready || typeof DocumentDetector === "undefined") {
+    return { quad: null, source: null, cvReady: ready };
+  }
+  try {
+    const cvQuad = DocumentDetector.detectFromImage(cv, img, { isCard });
+    if (validateQuad(cvQuad)) {
+      return { quad: cvQuad, source: "cv" };
+    }
+    return { quad: null, source: null, cvReady: true };
+  } catch (e) {
+    return { quad: null, source: null, cvReady: true };
   }
 }
 
@@ -165,15 +223,17 @@ async function openPreview(file) {
   $("previewHint").textContent = "Detectando la hoja…";
   draw();
 
-  const ready = await waitForCv();
+  const res = await detectQuad(img, false);
   if (!view || view.img !== img) return;
 
-  const quad = ready ? detectQuad(img) : null;
-  if (validateQuad(quad)) {
-    view.quad = quad;
+  if (res.quad) {
+    view.quad = res.quad;
     view.detected = true;
-    $("previewHint").textContent = "Esquinas detectadas. Arrástralas si hace falta.";
-  } else if (!ready) {
+    $("previewHint").textContent =
+      res.source === "ia"
+        ? "Esquinas detectadas (IA). Arrástralas si hace falta."
+        : "Esquinas detectadas. Arrástralas si hace falta.";
+  } else if (res.cvReady === false) {
     $("previewHint").textContent =
       "Sin detección automática. Ajusta las esquinas o envía la foto completa.";
   } else {
@@ -404,6 +464,7 @@ function enterCIMode(filterVal) {
   ciFrontFile = null; ciFrontCorners = null;
   ciBackFile = null;  ciBackCorners = null;
   ciView = null;
+  warmMlDetector();
   if (filterVal && $("colorFilter")) $("colorFilter").value = filterVal;
   $("cardButtons").hidden = true;
   $("cardPreview").hidden = true;
@@ -447,12 +508,14 @@ async function ciOpenPreview(file) {
   $("ciHint").textContent = "Detectando esquinas del CI…";
   ciDraw();
 
-  const ready = await waitForCv();
+  const res = await detectQuad(img, true);
   if (!ciView || ciView.img !== img) return;
-  const quad = ready ? detectQuad(img, true) : null;
-  if (validateQuad(quad)) {
-    ciView.quad = quad; ciView.detected = true;
-    $("ciHint").textContent = "Esquinas detectadas. Ajusta si hace falta.";
+  if (res.quad) {
+    ciView.quad = res.quad; ciView.detected = true;
+    $("ciHint").textContent =
+      res.source === "ia"
+        ? "Esquinas detectadas (IA). Ajusta si hace falta."
+        : "Esquinas detectadas. Ajusta si hace falta.";
   } else {
     $("ciHint").textContent = "No se detectó el CI. Ajusta las esquinas manualmente.";
   }
@@ -586,4 +649,5 @@ if (!roomId) {
 } else {
   $("roomLabel").textContent = roomId;
   waitForCommand();
+  setTimeout(warmMlDetector, 600);
 }

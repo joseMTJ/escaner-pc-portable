@@ -25,6 +25,8 @@ MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -158,9 +160,9 @@ class Handler(BaseHTTPRequestHandler):
         assets = (config.STATIC / "assets").resolve()
         if assets not in target.parents or not target.is_file():
             return self.send_json(404, {"error": "No encontrado"})
-        # Solo opencv.js y jscanify.min.js se cachean 1 semana; el resto no se cachea
-        # para que los cambios en laptop.js/phone.js/style.css lleguen al instante.
-        long_cache = target.name in ("opencv.js", "jscanify.min.js")
+        # opencv.js, jscanify y los archivos de IA (ml/) se cachean 1 semana; el resto
+        # no se cachea para que los cambios en laptop.js/phone.js/style.css lleguen al instante.
+        long_cache = target.name in ("opencv.js", "jscanify.min.js") or target.parent.name == "ml"
         cache = "public, max-age=604800" if long_cache else "no-store"
         self._send(200, target.read_bytes(), _mime(target), cache=cache)
 
