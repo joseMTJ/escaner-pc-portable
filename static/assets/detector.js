@@ -740,5 +740,87 @@
     }
   }
 
-  return { detectFromImage, detectQuadFromMat, orderPoints };
+  function isReasonableNormalizedQuad(normQuad, isCard = false) {
+    if (!Array.isArray(normQuad) || normQuad.length !== 4) return false;
+    for (const p of normQuad) {
+      if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return false;
+      if (p[0] < -0.05 || p[0] > 1.05 || p[1] < -0.05 || p[1] > 1.05) return false;
+    }
+    const rect = orderPoints(normQuad);
+    if (!isConvexQuad(rect)) return false;
+    const angles = interiorAngles(rect);
+    if (angles.length !== 4 || Math.min(...angles) < 40 || Math.max(...angles) > 140) return false;
+    const area = polyArea(rect);
+    const minArea = isCard ? 0.04 : 0.06;
+    if (area < minArea || area > 0.98) return false;
+    const w0 = hypot(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]);
+    const w1 = hypot(rect[2][0] - rect[3][0], rect[2][1] - rect[3][1]);
+    const h0 = hypot(rect[3][0] - rect[0][0], rect[3][1] - rect[0][1]);
+    const h1 = hypot(rect[2][0] - rect[1][0], rect[2][1] - rect[1][1]);
+    const mw = (w0 + w1) * 0.5, mh = (h0 + h1) * 0.5;
+    if (mw < 0.08 || mh < 0.08) return false;
+    if (Math.max(mw, mh) / Math.min(mw, mh) > 2.8) return false;
+    return true;
+  }
+
+  /**
+   * Valida esquinas normalizadas (ej. salida de IA) y, si ``cv`` está listo,
+   * ajusta ligeramente cada lado (±6 px) al gradiente más cercano del papel.
+   */
+  function refineFromNormalizedQuad(cv, img, normQuad, opts = {}) {
+    const isCard = Boolean(opts.isCard);
+    if (!isReasonableNormalizedQuad(normQuad, isCard)) return null;
+    const ordered = orderPoints(normQuad).map(([x, y]) => [
+      Math.max(0, Math.min(1, x)),
+      Math.max(0, Math.min(1, y)),
+    ]);
+    if (!cv || !cv.Mat || !img) return ordered;
+
+    const nw = img.naturalWidth || img.width;
+    const nh = img.naturalHeight || img.height;
+    if (!nw || !nh) return ordered;
+    const scale = Math.min(1, MAX_DETECT_SIDE / Math.max(nw, nh));
+    const w = Math.max(1, Math.round(nw * scale));
+    const h = Math.max(1, Math.round(nh * scale));
+
+    const scratch = document.createElement("canvas");
+    scratch.width = w;
+    scratch.height = h;
+    scratch.getContext("2d").drawImage(img, 0, 0, w, h);
+    const mat = cv.imread(scratch);
+    const toDelete = [mat];
+    const track = (m) => { toDelete.push(m); return m; };
+    try {
+      const gray = track(new cv.Mat());
+      cv.cvtColor(mat, gray, cv.COLOR_RGBA2GRAY);
+      const smooth = track(new cv.Mat());
+      cv.GaussianBlur(gray, smooth, new cv.Size(5, 5), 0);
+      const gx = track(new cv.Mat()), gy = track(new cv.Mat()), mag = track(new cv.Mat());
+      cv.Sobel(smooth, gx, cv.CV_32F, 1, 0, 3);
+      cv.Sobel(smooth, gy, cv.CV_32F, 0, 1, 3);
+      cv.magnitude(gx, gy, mag);
+      const magData = mag.data32F;
+
+      const pxQuad = ordered.map(([x, y]) => [x * w, y * h]);
+      const baseCov = borderCoverage(magData, w, h, pxQuad);
+      const refined = refineQuad(magData, w, h, pxQuad, 6);
+      const normRefined = refined.map(([x, y]) => [
+        Math.max(0, Math.min(1, x / w)),
+        Math.max(0, Math.min(1, y / h)),
+      ]);
+      if (isReasonableNormalizedQuad(normRefined, isCard) &&
+          borderCoverage(magData, w, h, refined) >= baseCov) {
+        return normRefined;
+      }
+      return ordered;
+    } catch (_) {
+      return ordered;
+    } finally {
+      for (const m of toDelete) {
+        try { m.delete(); } catch (_) {}
+      }
+    }
+  }
+
+  return { detectFromImage, detectQuadFromMat, refineFromNormalizedQuad, orderPoints };
 });
