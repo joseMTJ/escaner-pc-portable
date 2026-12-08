@@ -25,12 +25,12 @@ from .utils import estimate_skew, jpeg_under_limit, resize_max_side, rotate
 # A 150 DPI una tarjeta CR80 (85.6×54 mm) queda en ~505×318 px,
 # 1200 px de lado mayor da ~230 DPI: suficiente para texto pequeño.
 CI_PX = 1200
-CI_JPEG_QUALITY = 92  # calidad de cada cara antes de ensamblar el PDF
+CI_JPEG_QUALITY = 95  # calidad de cada cara antes de ensamblar el PDF
 
 # Medidas A4 en mm e índice de resolución del PDF
 A4_W_MM = 210.0
 A4_H_MM = 297.0
-PDF_DPI = 150  # resolución del canvas A4 en píxeles
+PDF_DPI = 200  # resolución del canvas A4 en píxeles
 
 
 def _mm_to_px(mm: float, dpi: int = PDF_DPI) -> int:
@@ -43,7 +43,7 @@ def process_ci_side(
     color_filter: str = "natural",
 ) -> tuple[bytes | None, str | None]:
     """Procesa una cara del CI: warp, auto-brillo/contraste, nitidez, color."""
-    warped, err = _prepare_warped(image_bytes, corners)
+    warped, err = _prepare_warped(image_bytes, corners, is_card=True)
     if err or warped is None:
         return None, err
 
@@ -110,20 +110,25 @@ def compose_ci_pdf(
     x_back = (cw - back_fit.width) // 2
     canvas.paste(back_fit, (x_back, y_back))
 
-    # Generar PDF
-    buf = io.BytesIO()
-    canvas.save(buf, format="PDF", resolution=PDF_DPI)
-    pdf_bytes = buf.getvalue()
-    size_kb = len(pdf_bytes) / 1024
+    # Generar PDF a máxima calidad que entre en max_kb
+    pdf_bytes = b""
+    size_kb = 0.0
+    for quality in (95, 90, 85, 80):
+        buf = io.BytesIO()
+        canvas.save(buf, format="PDF", resolution=PDF_DPI, quality=quality)
+        pdf_bytes = buf.getvalue()
+        size_kb = len(pdf_bytes) / 1024
+        if size_kb <= max_kb:
+            return pdf_bytes, size_kb
 
-    # Si excede max_kb, reescalar el canvas y regenerar (improbable a 150 DPI)
+    # Si aún excede max_kb, reescalar el canvas manteniendo buena calidad
     if size_kb > max_kb:
         scale = math.sqrt(max_kb / size_kb) * 0.9
         small = canvas.resize(
             (max(1, round(cw * scale)), max(1, round(ch * scale))), Image.LANCZOS
         )
         buf = io.BytesIO()
-        small.save(buf, format="PDF", resolution=round(PDF_DPI * scale))
+        small.save(buf, format="PDF", resolution=round(PDF_DPI * scale), quality=85)
         pdf_bytes = buf.getvalue()
         size_kb = len(pdf_bytes) / 1024
 

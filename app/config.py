@@ -7,7 +7,7 @@ from pathlib import Path
 
 # Límites del producto. No cambiar sin actualizar README y frontend.
 TARGET_PX = 600          # modo FOTO: retrato cuadrado 600x600 (no tocar)
-SCAN_PX = 2000           # modo ESCANEO: lado mayor real (~170 DPI en A4)
+SCAN_PX = 2800           # modo ESCANEO: lado mayor real (~240 DPI en A4)
 TARGET_KB = 500
 MAX_UPLOAD = 30 * 1024 * 1024
 

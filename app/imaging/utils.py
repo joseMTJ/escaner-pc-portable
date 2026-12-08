@@ -23,16 +23,18 @@ def order_points(pts: np.ndarray) -> np.ndarray:
 
 
 def jpeg_under_limit(pil_img: Image.Image, max_kb: int) -> bytes:
-    """Codifica a JPEG bajando la calidad (90 -> 15) hasta cumplir ``max_kb``."""
-    quality = 90
+    """Codifica a JPEG probando máxima calidad (96 -> 15) hasta cumplir ``max_kb``."""
     data = b""
-    while quality >= 15:
+    is_rgb = pil_img.mode == "RGB"
+    for quality in (96, 94, 92, 90, 86, 82, 78, 74, 70, 65, 60, 50, 40, 30, 20, 15):
         buf = io.BytesIO()
-        pil_img.save(buf, format="JPEG", quality=quality, optimize=True)
+        kwargs = {"format": "JPEG", "quality": quality, "optimize": True}
+        if is_rgb and quality >= 92:
+            kwargs["subsampling"] = 0
+        pil_img.save(buf, **kwargs)
         data = buf.getvalue()
         if len(data) / 1024 <= max_kb:
             return data
-        quality -= 5
     return data
 
 

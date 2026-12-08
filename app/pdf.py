@@ -19,9 +19,10 @@ def _resolution(img: Image.Image) -> float:
     return max(72.0, max(img.size) / A4_WIDTH_IN)
 
 
-def _save(img: Image.Image, output_path: Path) -> float:
-    img.save(output_path, "PDF", resolution=_resolution(img))
-    return output_path.stat().st_size / 1024
+def _save_bytes(img: Image.Image, quality: int) -> bytes:
+    buf = io.BytesIO()
+    img.save(buf, "PDF", resolution=_resolution(img), quality=quality)
+    return buf.getvalue()
 
 
 def create_pdf_under_limit(
@@ -29,39 +30,33 @@ def create_pdf_under_limit(
 ) -> tuple[bool, float]:
     """Escribe un PDF de una sola página a partir de un JPEG, por debajo de ``max_kb``.
 
-    Si el JPEG ya entra en el límite no se recomprime. Si no, se reduce la escala
-    (1.0 -> 0.3) y la calidad JPEG (85 -> 20) hasta cumplirlo.
-
-    Devuelve ``(ok, tamaño_kb)``.
+    Prueba calidades altas (95 -> 75) en resolución completa antes de reducir escala,
+    evitando la pérdida silenciosa del quality=75 por defecto de Pillow.
     """
     img = Image.open(io.BytesIO(jpg_bytes)).convert("RGB")
+    w, h = img.size
 
-    if len(jpg_bytes) / 1024 <= max_kb:
-        size = _save(img, output_path)
-        if size <= max_kb:
-            return True, size
+    # 1) Resolución completa: máxima calidad que entre en max_kb
+    for quality in (95, 92, 88, 84, 80, 75):
+        data = _save_bytes(img, quality)
+        size_kb = len(data) / 1024
+        if size_kb <= max_kb:
+            output_path.write_bytes(data)
+            return True, size_kb
 
-    scale = 1.0
-    while scale >= 0.3:
-        w, h = img.size
-        cur = (
-            img
-            if scale == 1.0
-            else img.resize(
-                (max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS
-            )
-        )
-        quality = 85
-        while quality >= 20:
-            buf = io.BytesIO()
-            cur.save(buf, format="JPEG", quality=quality, optimize=True)
-            if buf.tell() / 1024 <= max_kb * 0.85:
-                buf.seek(0)
-                size = _save(Image.open(buf).convert("RGB"), output_path)
-                if size <= max_kb:
-                    return True, size
-            quality -= 5
-        scale -= 0.1
+    # 2) Si aún supera max_kb, reducir escala progresivamente conservando buena calidad
+    best_data = b""
+    for scale in (0.85, 0.72, 0.60, 0.50, 0.40, 0.30):
+        cur = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
+        for quality in (88, 80, 70, 60, 45, 30, 20):
+            data = _save_bytes(cur, quality)
+            best_data = data
+            size_kb = len(data) / 1024
+            if size_kb <= max_kb:
+                output_path.write_bytes(data)
+                return True, size_kb
 
+    if best_data:
+        output_path.write_bytes(best_data)
     size = output_path.stat().st_size / 1024 if output_path.exists() else 0.0
     return False, size
