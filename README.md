@@ -226,7 +226,26 @@ Interpretación rápida:
 - `05_gray` gris o con manchas → `levels()` / `unsharp()` demasiado suaves.
 - `06_bw` con motas o letras rotas → `sauvola(k=...)` o `SPECK_AREA`.
 
-## Fase 2 opcional: FastAPI
+## Deploy en Hugging Face Spaces (Docker)
+
+Esta aplicación puede correr en Hugging Face Spaces usando Docker:
+
+1. Crea un nuevo Space en Hugging Face y selecciona **Docker** como SDK.
+2. Asegúrate de que el Dockerfile y los archivos del proyecto estén en la raíz.
+3. El Space expondrá la aplicación en el puerto 7860 (por defecto en Hugging Face).
+4. El `Dockerfile` actual ya escucha en el puerto 8080. Es posible que necesites ajustar la variable de entorno `PORT` en la configuración del Space o modificar el Dockerfile para que coincida.
+5. Hugging Face Spaces suele requerir que el servidor escuche en el puerto 7860.
+
+Para adaptarlo, modifica `Dockerfile`:
+```dockerfile
+# Cambia EXPOSE 8080 por 7860
+EXPOSE 7860
+# Cambia el comando de inicio para usar el puerto 7860
+# O asegúrate de que app/server.py tome el puerto de la variable de entorno PORT
+```
+El código actual en `app/server.py` ya lee `PORT` de las variables de entorno, así que simplemente configura `PORT=7860` en las variables de entorno del Space.
+
+---
 
 Migrar solo `app/server.py` a FastAPI, sin tocar `storage.py`, `imaging/*` ni
 `static/*`: los handlers ya trabajan con bytes y devuelven JSON, así que basta
