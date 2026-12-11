@@ -30,14 +30,13 @@ def create_pdf_under_limit(
 ) -> tuple[bool, float]:
     """Escribe un PDF de una sola página a partir de un JPEG, por debajo de ``max_kb``.
 
-    Prueba calidades altas (95 -> 75) en resolución completa antes de reducir escala,
-    evitando la pérdida silenciosa del quality=75 por defecto de Pillow.
+    Optimizado: intenta calidades moderadas primero (85, 75) para minimizar ciclos de CPU.
     """
     img = Image.open(io.BytesIO(jpg_bytes)).convert("RGB")
     w, h = img.size
 
-    # 1) Resolución completa: máxima calidad que entre en max_kb
-    for quality in (95, 92, 88, 84, 80, 75):
+    # 1) Como jpg_bytes ya suele ser <= max_kb, probar calidades estándar primero (85, 75)
+    for quality in (85, 75, 92, 60):
         data = _save_bytes(img, quality)
         size_kb = len(data) / 1024
         if size_kb <= max_kb:
@@ -46,9 +45,9 @@ def create_pdf_under_limit(
 
     # 2) Si aún supera max_kb, reducir escala progresivamente conservando buena calidad
     best_data = b""
-    for scale in (0.85, 0.72, 0.60, 0.50, 0.40, 0.30):
+    for scale in (0.75, 0.50, 0.35):
         cur = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
-        for quality in (88, 80, 70, 60, 45, 30, 20):
+        for quality in (80, 60, 40):
             data = _save_bytes(cur, quality)
             best_data = data
             size_kb = len(data) / 1024

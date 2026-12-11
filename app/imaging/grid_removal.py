@@ -151,11 +151,3 @@ def enhance_color(bgr: np.ndarray, variant: str = "natural") -> np.ndarray:
     if variant == "clean":
         return enhance_color_clean(bgr)
     return enhance_color_natural(bgr)
-
-
-def clean_and_binarize(gray: np.ndarray) -> np.ndarray:
-    """Escaneo B/N tipo fotocopia: Sauvola sobre el papel ya normalizado."""
-    norm = normalize_document(gray)
-    cleared = remove_rules(norm)
-    boosted = unsharp(levels(cleared), 0.5)
-    return remove_specks(sauvola(boosted, k=0.18), SPECK_AREA)
