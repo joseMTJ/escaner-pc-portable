@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import ssl
+import tempfile
 import time
 from email.parser import BytesParser
 from email.policy import default
@@ -79,6 +80,69 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _parse_multipart(self, length: int) -> tuple[dict[str, str], dict[str, bytes]]:
+        """100% binary-safe streaming multipart parser using SpooledTemporaryFile.
+        Preserves raw JPEG/PNG bytes without email/MIME line ending modifications.
+        """
+        ctype = self.headers.get("Content-Type", "")
+        boundary = None
+        for param in ctype.split(";"):
+            param = param.strip()
+            if param.lower().startswith("boundary="):
+                boundary = param[9:].strip('"\'')
+                break
+
+        if not boundary:
+            raise ValueError("No se encontró boundary en Content-Type")
+
+        chunk_size = 64 * 1024
+        with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b") as fp:
+            remaining = length
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, chunk_size))
+                if not chunk:
+                    break
+                fp.write(chunk)
+                remaining -= len(chunk)
+            fp.seek(0)
+            body = fp.read()
+
+        b_boundary = b"--" + boundary.encode("ascii")
+        parts = body.split(b_boundary)
+        fields: dict[str, str] = {}
+        files: dict[str, bytes] = {}
+
+        for part in parts:
+            if not part or part == b"--\r\n" or part == b"--\r\n\r\n" or part.startswith(b"--"):
+                continue
+            if b"\r\n\r\n" not in part:
+                continue
+            headers_blob, content = part.split(b"\r\n\r\n", 1)
+            if content.endswith(b"\r\n"):
+                content = content[:-2]
+
+            headers_str = headers_blob.decode("latin-1", errors="replace")
+            name = None
+            filename = None
+            for line in headers_str.split("\r\n"):
+                if line.lower().startswith("content-disposition:"):
+                    for item in line.split(";"):
+                        item = item.strip()
+                        if item.lower().startswith("name="):
+                            name = item[5:].strip('"\'')
+                        elif item.lower().startswith("filename="):
+                            filename = item[9:].strip('"\'')
+
+            if name:
+                if filename or name in ("file", "front", "back"):
+                    files[name] = content
+                    if filename:
+                        fields[f"{name}_filename"] = filename
+                else:
+                    fields[name] = content.decode("utf-8", errors="replace")
+
+        return fields, files
 
     def _query_room(self, query: str) -> str | None:
         vals = parse_qs(query).get("room")
@@ -263,28 +327,14 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > config.MAX_UPLOAD:
             return self.send_json(413, {"error": "Archivo vacío o > 30 MB"})
 
-        body = self.rfile.read(length)
-        ctype = self.headers.get("Content-Type", "")
-        msg = BytesParser(policy=default).parsebytes(
-            b"Content-Type: " + ctype.encode("ascii", "replace")
-            + b"\r\nMIME-Version: 1.0\r\n\r\n" + body
-        )
-        if not msg.is_multipart():
-            return self.send_json(400, {"error": "Se esperaba multipart/form-data"})
-
-        fields: dict[str, str] = {}
-        upload: tuple[str, bytes] | None = None
-        for part in msg.iter_parts():
-            name = part.get_param("name", header="content-disposition")
-            payload = part.get_payload(decode=True) or b""
-            if name == "file" and part.get_content_disposition() == "form-data":
-                upload = (part.get_filename() or "captura.jpg", payload)
-            elif name:
-                fields[name] = payload.decode("utf-8", "replace")
-
+        fields, files = self._parse_multipart(length)
+        file_bytes = files.get("file")
         room_id = self._require_room(query, fields)
-        if upload is None or not upload[1]:
+        if not file_bytes:
             return self.send_json(413, {"error": "Falta el campo file o está vacío"})
+
+        filename = fields.get("file_filename") or "captura.jpg"
+        upload = (filename, file_bytes)
 
         kind = fields.get("kind", "doc")
         if kind not in ("photo", "doc"):
@@ -398,25 +448,7 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > config.MAX_UPLOAD * 2:
             return self.send_json(413, {"error": "Archivo vacío o demasiado grande"})
 
-        body = self.rfile.read(length)
-        ctype = self.headers.get("Content-Type", "")
-        msg = BytesParser(policy=default).parsebytes(
-            b"Content-Type: " + ctype.encode("ascii", "replace")
-            + b"\r\nMIME-Version: 1.0\r\n\r\n" + body
-        )
-        if not msg.is_multipart():
-            return self.send_json(400, {"error": "Se esperaba multipart/form-data"})
-
-        fields: dict[str, str] = {}
-        files: dict[str, bytes] = {}
-        for part in msg.iter_parts():
-            name = part.get_param("name", header="content-disposition")
-            payload = part.get_payload(decode=True) or b""
-            if name in ("front", "back") and part.get_content_disposition() == "form-data":
-                files[name] = payload
-            elif name:
-                fields[name] = payload.decode("utf-8", "replace")
-
+        fields, files = self._parse_multipart(length)
         room_id = self._require_room(query, fields)
         front = files.get("front")
         back = files.get("back")

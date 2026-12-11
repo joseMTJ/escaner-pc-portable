@@ -681,19 +681,3 @@ def process_document_original(
     final_bgr = grid_removal.enhance_color(color, color_filter)
     final_rgb = cv2.cvtColor(final_bgr, cv2.COLOR_BGR2RGB)
     return jpeg_under_limit(Image.fromarray(final_rgb), max_kb), None
-
-
-def process_document(
-    image_bytes: bytes,
-    target_size: int = 2800,
-    max_kb: int = 500,
-    mode: str = "gray",
-    corners=None,
-    color_filter: str = "natural",
-) -> tuple[bytes | None, str | None]:
-    """Despacha al flujo correspondiente según ``mode`` (``"gray"`` u ``"original"``)."""
-    if mode == "original":
-        return process_document_original(
-            image_bytes, target_size, max_kb, corners, color_filter=color_filter
-        )
-    return process_document_gray(image_bytes, target_size, max_kb, corners)
