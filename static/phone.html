@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Escáner PC — Celular</title>
-  <link rel="stylesheet" href="/assets/style.css?v=2">
+  <link rel="stylesheet" href="/assets/style.css?v=3">
 </head>
 
 <body class="page-phone">
@@ -31,14 +31,14 @@
     <button class="btn-blue" id="btnDoc">📄 Enviar ESCANEO (gris limpio)</button>
     <button class="btn-dark" id="btnOriginal">🎨 Enviar ESCANEO (original)</button>
     <button class="btn-green" id="btnCIStart" style="background:#7c3aed">🪪 Escanear documento CI</button>
-  <div style="margin:6px 0 8px;display:flex;align-items:center;gap:8px">
-    <label for="colorFilter" style="font-size:13px;white-space:nowrap">Filtro original:</label>
-    <select id="colorFilter" style="flex:1;padding:6px 8px">
-      <option value="natural">Real + auto brillo/contraste</option>
-      <option value="clahe">Realce suave (CLAHE)</option>
-      <option value="clean">Fondo blanco (limpio)</option>
-    </select>
-  </div>
+    <div style="margin:6px 0 8px;display:flex;align-items:center;gap:8px">
+      <label for="colorFilter" style="font-size:13px;white-space:nowrap">Filtro original:</label>
+      <select id="colorFilter" style="flex:1;padding:6px 8px">
+        <option value="natural">Real + auto brillo/contraste</option>
+        <option value="clahe">Realce suave (CLAHE)</option>
+        <option value="clean">Fondo blanco (limpio)</option>
+      </select>
+    </div>
     <input id="cam" type="file" accept="image/*" capture="environment">
     <div id="status" class="status">Esperando orden de la laptop…</div>
   </div>
@@ -71,6 +71,39 @@
     <button class="btn-green" id="btnUse">✅ Usar esta foto</button>
     <button class="btn-gray" id="btnRetry">↺ Repetir</button>
   </div>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+
+      <div class="footer-info">
+        <h3>Escáner de Documentos <span>v1.0</span></h3>
+        <p>
+          Software donado a la UTI de la Facultad de Medicina (UMSS)
+          para su utilización en la gestión de postulantes.
+        </p>
+      </div>
+
+      <div class="footer-details">
+        <div class="footer-item">
+          <span class="footer-icon">⌨</span>
+          <span>Desarrollador: José Marcos Torres Janko</span>
+        </div>
+
+        <div class="footer-item">
+          <span class="footer-icon">©</span>
+          <span>2026 · Titularidad del código fuente reservada al autor.</span>
+        </div>
+
+        <div class="footer-item">
+          <span class="footer-icon">↗</span>
+          <a href="https://github.com/joseMTJ/escaner-pc-portable.git" target="_blank" rel="noopener noreferrer">
+            Repositorio oficial
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </footer>
 
   <script src="/assets/opencv.js" async></script>
   <script src="/assets/detector.js?v=2" defer></script>

@@ -13,7 +13,9 @@
   --dark: #334155;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: auto;
@@ -25,10 +27,25 @@ body {
   transition: background .3s;
 }
 
-h1 { font-size: 22px; }
-h2 { font-size: 18px; margin: 0 0 10px; }
-small, .muted { color: var(--muted); }
-code { color: #7bd88f; font-size: 15px; word-break: break-all; }
+h1 {
+  font-size: 22px;
+}
+
+h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+small,
+.muted {
+  color: var(--muted);
+}
+
+code {
+  color: #7bd88f;
+  font-size: 15px;
+  word-break: break-all;
+}
 
 /* ---------------------------- tarjetas ---------------------------- */
 .card {
@@ -47,8 +64,17 @@ code { color: #7bd88f; font-size: 15px; word-break: break-all; }
   gap: 8px;
 }
 
-.row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
-.col { flex: 1; min-width: 260px; }
+.row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.col {
+  flex: 1;
+  min-width: 260px;
+}
 
 /* ---------------------------- botones ----------------------------- */
 button {
@@ -62,15 +88,36 @@ button {
   transition: all .3s;
 }
 
-button:disabled { opacity: .5; cursor: not-allowed; }
-.btn-blue { background: var(--blue); }
-.btn-green { background: var(--green); }
-.btn-red { background: var(--red); }
-.btn-gray { background: var(--gray); }
-.btn-dark { background: var(--dark); }
+button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.btn-blue {
+  background: var(--blue);
+}
+
+.btn-green {
+  background: var(--green);
+}
+
+.btn-red {
+  background: var(--red);
+}
+
+.btn-gray {
+  background: var(--gray);
+}
+
+.btn-dark {
+  background: var(--dark);
+}
 
 /* ------------------------- panel de la laptop --------------------- */
-.page-laptop .btn-block { width: 100%; margin-top: 8px; }
+.page-laptop .btn-block {
+  width: 100%;
+  margin-top: 8px;
+}
 
 .qr {
   background: #fff;
@@ -117,15 +164,33 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   background: #222;
 }
 
-.item .name { font-size: 12px; word-break: break-all; }
-.item .size { font-size: 11px; color: var(--muted); }
-.item .actions { display: flex; gap: 4px; flex-wrap: wrap; }
-.item .actions button, .item .actions a button {
+.item .name {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.item .size {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.item .actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.item .actions button,
+.item .actions a button {
   flex: 1;
   padding: 4px 8px;
   font-size: 11px;
 }
-.item .actions a { flex: 1; text-decoration: none; }
+
+.item .actions a {
+  flex: 1;
+  text-decoration: none;
+}
 
 .item .del {
   position: absolute;
@@ -150,13 +215,32 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   color: var(--muted);
 }
 
-.item .tag.pdf { background: #7a2e2e; color: #ffd6d6; }
+.item .tag.pdf {
+  background: #7a2e2e;
+  color: #ffd6d6;
+}
 
 /* --------------------------- el celular --------------------------- */
-.page-phone { max-width: 640px; padding: 18px; font-size: 16px; }
-.page-phone button { width: 100%; padding: 16px; font-size: 17px; margin: 6px 0; }
-.page-phone .btn-green { background: var(--green); }
-.page-phone input[type=file] { display: none; }
+.page-phone {
+  max-width: 640px;
+  padding: 18px;
+  font-size: 16px;
+}
+
+.page-phone button {
+  width: 100%;
+  padding: 16px;
+  font-size: 17px;
+  margin: 6px 0;
+}
+
+.page-phone .btn-green {
+  background: var(--green);
+}
+
+.page-phone input[type=file] {
+  display: none;
+}
 
 .dot {
   display: inline-block;
@@ -167,7 +251,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   margin-right: 6px;
 }
 
-.dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.dot.on {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
 
 .page-phone #status.alert {
   background: #fbbf24;
@@ -176,8 +263,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   animation: pulse 1s infinite;
 }
 
-.page-phone .alert { background: #1d4ed8; }
-body.page-phone.alert { background: #1e3a8a; }
+.page-phone .alert {
+  background: #1d4ed8;
+}
+
+body.page-phone.alert {
+  background: #1e3a8a;
+}
 
 /* Vista previa del recorte: el lienzo recibe el arrastre de las esquinas. */
 .preview-wrap {
@@ -197,7 +289,114 @@ body.page-phone.alert { background: #1e3a8a; }
 }
 
 @keyframes pulse {
-  0%   { transform: scale(1); }
-  50%  { transform: scale(1.02); box-shadow: 0 0 10px #fbbf24; }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.02);
+    box-shadow: 0 0 10px #fbbf24;
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ----------------------------- footer ----------------------------- */
+.site-footer {
+  width: 100%;
+  margin-top: 24px;
+  background: #1B2633;
+  border-top: 1px solid #334155;
+  border-radius: 14px;
+  padding: 24px 20px;
+  font-family: Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.footer-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+
+.footer-info h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #F1F5F9;
+}
+
+.footer-info h3 span {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94A3B8;
+  margin-left: 5px;
+}
+
+.footer-info p {
+  margin: 0;
+  max-width: 480px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #CBD5E1;
+}
+
+.footer-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: #CBD5E1;
+}
+
+.footer-icon {
+  width: 16px;
+  flex-shrink: 0;
+  text-align: center;
+  color: #94A3B8;
+  font-weight: 600;
+}
+
+.footer-item a {
+  color: #60A5FA;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.footer-item a:hover {
+  color: #93C5FD;
+  text-decoration: underline;
+}
+
+.page-phone .footer-container {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.page-phone .footer-info p {
+  max-width: 100%;
+}
+
+@media (max-width: 650px) {
+  .footer-container {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+  }
+
+  .footer-info p {
+    max-width: 100%;
+  }
 }

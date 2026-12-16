@@ -523,7 +523,6 @@ def main() -> None:
     print("=" * 60)
     print("Escáner PC activo (modo multi-sala)")
     print(f"  Escuchando: {scheme}://{args.host}:{args.port}")
-    print(f"  Local:      {scheme}://127.0.0.1:{args.port}/laptop")
     print(f"  LAN:        {scheme}://{config.lan_ip()}:{args.port}/laptop")
     print(f"  Archivos:   {config.DATA}/<room_id>/")
     print(f"  Límites:    foto {config.TARGET_PX}px · escaneo {config.SCAN_PX}px · "

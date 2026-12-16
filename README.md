@@ -1,249 +1,143 @@
-# Escáner PC
+# Escáner de Documentos (Escáner PC)
 
-Escáner doméstico por LAN: el celular saca una foto con Chrome, la manda al
-servidor Python (laptop, PC o el propio Android con Termux), y el servidor
-procesa con OpenCV y guarda JPG/PDF de menos de 500 KB.
+Aplicación web multi-sala para capturar y procesar documentos, apuntes, fotos retrato y cédulas de identidad (CI) desde el navegador del celular hacia una PC (por red local LAN o desplegado en Render).
 
-Dos modos:
+Sin frameworks pesados ni base de datos: Python 3.12+ (`http.server`), OpenCV, NumPy y Pillow en el backend; HTML/CSS/JS nativo con **IA en el navegador (DocCornerNet LEAN)** + **OpenCV.js** para la detección local de esquinas en el móvil.
+
+---
+
+## Modos de captura
 
 | Modo | Qué hace | Salida |
-|------|----------|--------|
-| **Foto** | Recorta alrededor del rostro (Haar Cascade) y compone 600×600 a color; si no encuentra cara, hace letterbox centrado. | JPG ≤ 500 KB |
-| **Escaneo** | Detecta la hoja por color, corrige la perspectiva, endereza, borra la cuadrícula del cuaderno y realza la imagen. El recorte se revisa en el móvil antes de enviar. Dos acabados: **gris limpio** (apuntes) y **B/N** (fotocopia). | JPG ≤ 500 KB + PDF ≤ 500 KB |
+|---|---|---|
+| **Foto** (`photo`) | Recorta alrededor del rostro (Haar Cascade) o hace letterbox centrado si no hay cara, a `600×600` px a color. | JPG ≤ 500 KB |
+| **Escaneo gris limpio** (`gray`) | Corrige perspectiva, endereza, normaliza sombras, elimina cuadrícula/renglones y limpia el fondo a blanco (`2800` px lado mayor). | JPG ≤ 500 KB + PDF ≤ 500 KB |
+| **Escaneo original** (`original`) | Corrige perspectiva y endereza conservando color (`2800` px lado mayor), con 3 filtros: `natural` (auto brillo/contraste), `clahe` (realce suave) y `clean` (fondo blanco sin cuadrícula). | JPG ≤ 500 KB + PDF ≤ 500 KB |
+| **Documento CI** (`ci`) | Flujo guiado en 2 pasos (frente y reverso) optimizado para tarjetas; compone ambas caras centradas en una página A4 (200 DPI). | PDF A4 ≤ 500 KB |
 
-Sin frameworks, sin base de datos: solo Python 3.11+, `http.server`, OpenCV,
-NumPy y Pillow. El frontend es HTML/CSS/JS nativo servido por el mismo backend.
+---
 
-## Estructura
+## Cómo funciona la detección de esquinas y calidad
 
-```
-escaner-pc/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── .env.example
-├── run.sh
-├── run.ps1
-├── iniciar.bat            arranque portable en Windows (doble clic)
-├── setup_portable.ps1     reconstruye python-embedded/ desde cero
-│
+1. **Detección híbrida 100 % en el celular:**
+   - Al abrir la vista previa en `/phone`, el navegador ejecuta **DocCornerNet LEAN** (`static/assets/ml/doccornernet_lean.ort` sobre un runtime mínimo ONNX WASM) de forma local, sin enviar imágenes al servidor solo para previsualizar.
+   - Si OpenCV.js ya terminó de cargar, refina los bordes (±6 px) sobre el gradiente real del papel (`refineFromNormalizedQuad`).
+   - Si la IA no encuentra un documento válido o falla, entra automáticamente el detector multi-estrategia OpenCV en `static/assets/detector.js` (máscara LAB/HSV, separación por color del borde, Canny tras borrado morfológico de texto y líneas de Hough).
+   - El usuario puede ajustar las 4 esquinas manualmente antes de enviar. Si no se detectan ni se tocan esquinas, el servidor ejecuta `detect_page()` (`app/imaging/document.py`) como respaldo.
+2. **Preservación de calidad hasta 500 KB:**
+   - El celular sube hasta `UPLOAD_MAX = 3000 px` (`UPLOAD_QUALITY = 0.94`) para conservar nitidez antes del recorte de perspectiva.
+   - El servidor procesa hasta `SCAN_PX = 2800 px`, prueba compresión JPEG desde `quality=96` (con submuestreo `4:4:4` en RGB para `quality >= 92`) y genera PDFs probando desde `quality=95` en resolución completa antes de escalar, manteniendo cada archivo `<= 500 KB`.
+
+---
+
+## Arquitectura multi-sala (LAN y servidor central)
+
+- El servidor escucha en `HOST=0.0.0.0` y `PORT=8080` usando `ThreadingHTTPServer`, por lo que una sola instancia puede atender múltiples puestos simultáneos (`PC + celular`).
+- Cada navegador que entra a `/laptop` recibe un código de sala único (`/laptop?room=XXXXXX`).
+- El QR generado en el panel usa `location.origin` (`static/assets/laptop.js`), emparejando al celular con esa sala (`/phone?room=XXXXXX`).
+- Las colas de disparo remoto (`app/phones.py`) y los archivos almacenados (`data/<room_id>/Fotos`, `Documentos`, `CI` en `app/storage.py`) están completamente aislados por sala.
+
+---
+
+## Estructura del proyecto
+
+```text
+.
 ├── app/
 │   ├── __init__.py
-│   ├── config.py          límites, rutas de data/ y static/, lan_ip()
-│   ├── server.py          HTTP + rutas (nada de OpenCV aquí)
-│   ├── storage.py         listado, guardado, borrado, renombrado, miniaturas
-│   ├── phones.py          colas de long-poll por celular
-│   ├── pdf.py             PDF por debajo del límite de KB
-│   │
+│   ├── config.py             # Límites (600px/2800px/500KB/30MB), rutas y lan_ip()
+│   ├── pdf.py                # Generación de PDF bajo el límite de KB
+│   ├── phones.py             # Colas de long-poll por (room_id, token)
+│   ├── server.py             # Servidor HTTP, rutas REST, MIME (.wasm/.mjs) y estáticos
+│   ├── storage.py            # Gestión aislada por sala en data/<room_id>/
 │   └── imaging/
 │       ├── __init__.py
-│       ├── utils.py       helpers (order_points, JPEG, luz, resize)
-│       ├── photo.py       modo foto: rostro + 600×600
-│       ├── document.py    modo escaneo: contorno + warp
-│       └── grid_removal.py  cuadrícula + binarización (aquí se itera)
-│
+│       ├── ci.py             # Flujo frente/reverso CI y composición PDF A4
+│       ├── document.py       # detect_page, warp y pipelines gray/original
+│       ├── grid_removal.py   # Normalización de fondo, borrado de cuadrícula y filtros color
+│       ├── photo.py          # Modo foto retrato (Haar Cascade / letterbox)
+│       └── utils.py          # order_points, jpeg_under_limit, deskew, iluminación
 ├── static/
-│   ├── laptop.html
-│   ├── phone.html
+│   ├── laptop.html           # Panel de control (QR, sala, disparo, galería y footer)
+│   ├── phone.html            # Interfaz móvil (captura, vista previa de esquinas, CI y footer)
 │   └── assets/
-│       ├── laptop.js
-│       ├── phone.js       captura, vista previa del recorte y subida
-│       ├── style.css
-│       ├── opencv.js      OpenCV 4.7 para el navegador (~9 MB, local)
-│       └── jscanify.min.js  detección de papel en el móvil (MIT)
-│
+│       ├── ml/               # Modelo DocCornerNet LEAN (.ort), runtime ORT-Web (.wasm/.mjs) y LICENSE
+│       ├── detector.js       # Detector OpenCV.js multi-estrategia + refinamiento de esquinas IA
+│       ├── jscanify.min.js   # Asset heredado en caché
+│       ├── laptop.js         # Lógica del panel PC
+│       ├── opencv.js         # OpenCV 4.7 WASM local
+│       ├── phone.js          # Lógica móvil (IA + respaldo OpenCV, arrastre de esquinas y subida)
+│       └── style.css         # Estilos oscuros compartidos y footer responsivo
 ├── tools/
-│   ├── test_grid.py
-│   └── doctor.py          comprueba el entorno y mide tiempos
-│
-├── python-embedded/       Python 3.12 + OpenCV 4.x para Windows (portable)
-│
-└── data/
-    ├── Fotos/
-    ├── Documentos/
-    └── _debug/
+│   └── test_grid.py          # Diagnóstico paso a paso de detección y limpieza en data/_debug/
+├── render.yaml               # Configuración de despliegue nativo en Python para Render
+├── requirements.txt          # opencv-python-headless, numpy, Pillow
+└── .env.example              # Referencia de variables (la CLI usa argumentos/HOST/PORT)
 ```
 
-Los archivos que produce el escáner viven en `data/` (no en `~/Pictures`).
+---
 
-## Instalación
+## Ejecución en local (Windows / Linux)
 
-### Windows
+Requisitos: **Python 3.11+** (probado en 3.12).
 
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
-.\run.ps1            # o: python -m app.server --port 8080
+python -m app.server --port 8080
 ```
 
-### Windows portable (sin instalar Python)
+Opciones de arranque (`app/server.py`):
+- `--host` (por defecto variable `HOST` o `0.0.0.0`)
+- `--port` (por defecto variable `PORT` o `8080`)
+- `--cert` / `--key` (certificado PEM opcional para servir por HTTPS)
 
-La carpeta `python-embedded/` ya trae Python 3.12, OpenCV 4.x, NumPy y Pillow.
-Doble clic en `iniciar.bat`: entra en la carpeta del proyecto, usa ese Python y
-arranca en `http://127.0.0.1:8080/laptop`. Funciona desde cualquier acceso
-directo porque el `.bat` hace `cd /d "%~dp0"`.
+### Probar PC + celular en la misma red Wi-Fi (LAN)
+1. Al iniciar, el servidor imprime la URL **LAN** (por ejemplo `http://192.168.1.50:8080/laptop`).
+2. Abre esa **URL LAN** en el navegador de la PC para que el QR salga con la IP de la red local.
+3. Escanea el QR con el celular (conectado al mismo Wi-Fi) para abrir `/phone?room=...`.
+4. Si el celular no conecta en Windows, permite Python / el puerto `8080` en el Firewall de Windows (perfil de red privada).
 
-Si extraes solo el RAR de código (sin `python-embedded/`), ejecuta una vez
-`setup_portable.ps1` para reconstruir el runtime.
+*(La captura en el celular usa `<input type="file" capture="environment">`, por lo que abre la cámara nativa tanto sobre `http://` en LAN como sobre `https://` en producción).*
 
-`setup_portable.ps1` reconstruye el runtime desde cero. `requirements.txt` fija
-`opencv-python<5` a propósito: OpenCV 5 elimina `CascadeClassifier` y cambia la
-forma de `HoughLinesP`, y este código usa la API de OpenCV 4.
+---
 
-### Linux
+## Despliegue en Render
+
+El repositorio incluye [render.yaml](render.yaml) configurado con el runtime nativo de Python (`runtime: python`, `plan: free`, `healthCheckPath: /health`):
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `python -m app.server`
+- **Variables:** `PYTHON_VERSION=3.12.8`, `HOST=0.0.0.0` (Render asigna `PORT` automáticamente).
+
+---
+
+## Endpoints principales
+
+- **Páginas y estáticos:** `GET /`, `GET /laptop`, `GET /phone`, `GET /assets/<archivo>`, `GET /health`
+- **Salas y archivos:** `GET /files?room=...`, `GET /download/<ruta>?room=...`, `GET /thumb/<ruta>?room=...`
+- **Sincronización y subida:** `GET /phone/poll/<token>?room=...`, `POST /trigger`, `POST /upload`, `POST /upload-ci`
+- **Gestión:** `POST /make-pdf`, `POST /delete`, `POST /delete-all`, `POST /rename`
+
+---
+
+## Diagnóstico de recorte y limpieza
+
+Para inspeccionar paso a paso cómo el backend detecta y limpia una imagen real, ejecuta:
 
 ```bash
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-bash run.sh          # o: python3 -m app.server --port 8080
+python tools/test_grid.py ruta/a/tu_foto.jpg
 ```
 
-### Termux (Android) — el objetivo principal
+Guarda en `data/_debug/` las etapas intermedias (`00_detect`, `01_gray`, `02_warped`, `03_norm`, `04_no_lines`, `05_gray`, `06_bw`) e imprime estadísticas en consola.
 
-El servidor corre en el propio celular y el navegador del mismo celular lo abre
-por `127.0.0.1` (ahí la cámara sí funciona, ver más abajo).
+---
 
-```bash
-pkg update && pkg upgrade -y
-pkg install python
-pkg install x11-repo          # opencv-python vive en este repo de Termux
-pkg install opencv-python     # NO uses pip install opencv-python: compila y falla
-pip install Pillow            # numpy y cv2 ya vienen de los paquetes de Termux
-python tools/doctor.py        # dice si todo está listo y cuánto tarda tu CPU
-bash run.sh
-```
+## Limitaciones conocidas
 
-Deja el servidor vivo mientras lo uses:
-
-```bash
-termux-wake-lock              # evita que Android suspenda Termux
-```
-
-Y en Ajustes de Android → Apps → Termux → Batería: **sin restricciones** (si no,
-Doze mata el proceso a los pocos minutos con la pantalla apagada).
-
-Si `pkg install opencv-python` no está disponible en tu mirror, la alternativa
-que suele funcionar es `pkg install opencv` (misma API de Python) o, en último
-caso, `pip install opencv-python-headless` (necesita compilar: cmake, ninja y
-bastante tiempo).
-
-## Uso
-
-1. Arranca el servidor (`bash run.sh [puerto]`).
-2. En la PC abre `http://127.0.0.1:8080/laptop`.
-3. Escanea el QR con el celular (misma Wi-Fi) → abre `/phone`.
-4. Desde la laptop pulsa **Pedir foto**, **Pedir escaneo (gris limpio)** o
-   **Pedir escaneo B/N**; el celular se ilumina, vibra y abre la cámara. También
-   puedes capturar desde el celular sin que la laptop lo pida.
-5. En el celular, tras capturar un escaneo, revisa el recorte: la app detecta la
-   hoja y dibuja las 4 esquinas; arrástralas si hace falta y pulsa **Usar esta
-   foto**. La foto 600×600 se envía directa, sin revisión.
-6. Los archivos aparecen en la galería de `/laptop`: abrir, borrar, renombrar,
-   generar PDF o **Borrar todo**.
-
-### Recorte y modos de escaneo
-
-- La detección se hace **en el móvil** con `jscanify` sobre `opencv.js` servido
-  localmente: encuentra el papel y pinta el cuadrilátero en la vista previa.
-- Si la detección falla, quedan las esquinas por defecto: se pueden arrastrar y
-  solo entonces se envían al servidor. Si no se tocan, el servidor decide (y
-  puede caer al recorte automático por color).
-- El móvil envía `corners` como 4 pares `[x, y]` normalizados (0–1) y el
-  servidor los valida; si no son válidos los ignora y detecta por su cuenta.
-- **Gris limpio** (`mode=gray`): fondo blanco, contraste suave y trazos completos.
-  Es el modo para leer tu letra.
-- **B/N** (`mode=bw`): Sauvola + limpieza de motas, aspecto de fotocopia. Mejor
-  para impresos y formularios.
-- No hay vista previa en vivo de la cámara: `getUserMedia` exige HTTPS, y la
-  captura usa `<input capture>` sobre HTTP. La revisión ocurre sobre la foto ya
-  tomada, que es donde de verdad importa.
-
-### Servidor en el celular (Termux)
-
-1. En el celular: `bash run.sh` dentro de Termux.
-2. Abre `http://127.0.0.1:8080/laptop` en Chrome. El QR mostrará la IP de la LAN;
-   ignóralo si vas a usar el mismo teléfono.
-3. Pulsa **Pedir foto** o **Pedir escaneo**: el aviso, la vibración y la cámara
-   ocurren en el mismo dispositivo (el long-poll contra sí mismo funciona igual).
-4. Opcional: desde la laptop, abre `http://<ip-del-celular>:8080/laptop` para ver
-   y descargar los escaneos. La captura sigue haciéndose en el celular.
-
-### Cámara y HTTPS
-
-La captura usa `<input type="file" accept="image/*" capture="environment">`, que
-**no requiere contexto seguro**: abre la app de cámara de Android desde HTTP sin
-más. Por eso, sirviendo desde el propio celular, no hace falta certificado.
-
-Solo necesitarías HTTPS si algún día cambias la captura a `getUserMedia` (vista
-previa en vivo dentro de la página) o quieres capturar desde otro dispositivo:
-
-```bash
-openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 \
-  -subj "/CN=escaner.local" -addext "subjectAltName=IP:192.168.1.50"
-python -m app.server --cert cert.pem --key key.pem
-```
-
-## Diagnóstico del entorno y del escaneo
-
-`tools/doctor.py` comprueba la instalación (versiones, haarcascades, escritura en
-`data/`) y mide cuánto tarda un escaneo en este dispositivo. Es el primer comando
-a ejecutar en Termux:
-
-```bash
-python tools/doctor.py
-```
-
-`tools/test_grid.py` guarda las etapas intermedias para ver dónde se rompe el
-pipeline cuando la hoja tiene cuadrícula:
-
-```bash
-python tools/test_grid.py foto_del_cuaderno.jpg
-```
-
-Escribe en `data/_debug/`:
-
-```
-<nombre>_00_detect.jpg    foto con el cuadrilátero detectado (o "sin deteccion")
-<nombre>_01_gray.jpg      gris original
-<nombre>_02_warped.jpg    tras detectar la hoja y corregir perspectiva
-<nombre>_03_norm.jpg      papel normalizado (sombra corregida)
-<nombre>_04_no_lines.jpg  tras quitar la cuadrícula
-<nombre>_05_gray.jpg      resultado gris limpio
-<nombre>_06_bw.jpg        resultado B/N
-```
-
-y por consola imprime `shape`, `min`, `max` y `mean` de cada etapa, las esquinas
-detectadas, cuántos píxeles se marcaron como cuadrícula y el porcentaje de tinta.
-
-Interpretación rápida:
-
-- `00_detect` con el marco desplazado o `sin deteccion` → el recorte falló; usa
-  las esquinas manuales en el móvil o revisa `app/imaging/document.py`.
-- `03_norm` con media nevada o sombras → el fondo del papel no se estimó bien.
-- `04_no_lines` con trazos cortados → `INK_MAX` demasiado alto o `LIGHT_MAX`
-  demasiado bajo en `app/imaging/grid_removal.py`.
-- `05_gray` gris o con manchas → `levels()` / `unsharp()` demasiado suaves.
-- `06_bw` con motas o letras rotas → `sauvola(k=...)` o `SPECK_AREA`.
-
-## Fase 2 opcional: FastAPI
-
-Migrar solo `app/server.py` a FastAPI, sin tocar `storage.py`, `imaging/*` ni
-`static/*`: los handlers ya trabajan con bytes y devuelven JSON, así que basta
-exponerlos como endpoints (`/health`, `/files`, `/upload`, ...) y servir
-`static/` con `StaticFiles`. Ventajas: validación de multipart, documentación
-automática y `--reload`. No es necesario para el uso doméstico.
-
-## Limitaciones
-
-- El recorte de la hoja depende de que el papel contraste con el fondo (mesa
-  oscura, hoja blanca). Fondos claros o papel arrugado pueden fallar.
-- La detección de rostro usa Haar Cascade: rápido y sin modelos extra, pero
-  falla con poca luz, perfiles o caras muy pequeñas.
-- No hay autenticación: pensado para una red local de confianza. No lo expongas
-  a Internet sin añadir al menos un token o basic auth.
-- El long-poll entrega la orden solo al celular que esté esperando en ese
-  instante; si el móvil está reconectando, la orden puede perderse (pulsa otra vez).
-- En Termux, si Android aplica Doze el servidor deja de responder con la pantalla
-  apagada: usa `termux-wake-lock` y quita la optimización de batería a Termux.
-- Un escaneo = una página. No hay multi-página ni OCR.
+- **Almacenamiento efímero en Render Free:** sin volumen persistente externo, los archivos en `data/<room_id>/` se pierden cuando el contenedor se reinicia o redespliega.
+- **Sin autenticación:** diseñado para redes locales de confianza o acceso por código de sala; si se expone públicamente conviene protegerlo detrás de un proxy o añadir autenticación.
+- **Suspensión en móvil:** si el navegador del celular se suspende o está reconectando el long-poll en el instante del disparo desde la laptop, puede ser necesario volver a pulsar el botón o iniciar la captura directo desde el celular.
+- **Alcance de escaneo:** cada escaneo normal genera una página JPG + PDF (el modo CI genera 1 PDF A4 con frente y reverso); no incluye OCR ni PDFs multi-página arbitrarios.
