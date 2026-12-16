@@ -1,11 +1,13 @@
 services:
   - type: web
     name: escaner-pc
-    runtime: docker
+    runtime: python
     plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.server
     healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
       - key: HOST
         value: 0.0.0.0
-      - key: PORT
-        value: 8080
