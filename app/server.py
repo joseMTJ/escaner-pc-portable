@@ -17,9 +17,9 @@ from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
-from . import config, phones, storage
+from . import config, paths, phones, storage
 from .imaging import ci as ci_mod, document, photo
 
 MIME = {
@@ -67,6 +67,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+
+    def _prefix(self) -> str:
+        host = self.client_address[0] if self.client_address else None
+        return paths.public_prefix(self.headers, host)
+
+    def _redirect_local(self, path: str, **params: str):
+        target = paths.join_prefix(self._prefix(), path)
+        if params:
+            target = f"{target}?{urlencode(params)}"
+        self._redirect(target)
 
     def send_json(self, code: int, obj):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
@@ -162,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------------------- GET ------------------------------
     def do_GET(self):
         parsed = urlparse(self.path)
-        path = parsed.path
+        path = paths.strip_prefix(self._prefix(), parsed.path)
         query = parsed.query
         try:
             if path in ("/", "/laptop"):
@@ -205,10 +215,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             room_id = storage.generate_room_id()
             self.endpoint = "GET /laptop (redirect)"
-            return self._redirect(f"/laptop?room={room_id}")
+            return self._redirect_local("/laptop", room=room_id)
         if raw_room != room_id:
             self.endpoint = "GET /laptop (redirect)"
-            return self._redirect(f"/laptop?room={room_id}")
+            return self._redirect_local("/laptop", room=room_id)
         return self._static("laptop.html")
 
     def _static(self, name: str):
@@ -216,7 +226,12 @@ class Handler(BaseHTTPRequestHandler):
         path = config.STATIC / name
         if not path.is_file():
             return self.send_json(404, {"error": f"Falta {name}"})
-        self._send(200, path.read_bytes(), _mime(path))
+        if path.suffix.lower() == ".html":
+            html = paths.render_html(path.read_text(encoding="utf-8"), self._prefix())
+            data = html.encode("utf-8")
+        else:
+            data = path.read_bytes()
+        self._send(200, data, _mime(path))
 
     def _asset(self, rel: str):
         self.endpoint = f"GET /assets/{rel}"
@@ -269,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------------------- POST -----------------------------
     def do_POST(self):
         parsed = urlparse(self.path)
-        path = parsed.path
+        path = paths.strip_prefix(self._prefix(), parsed.path)
         query = parsed.query
         routes = {
             "/trigger": self._trigger,

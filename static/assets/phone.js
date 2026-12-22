@@ -1,6 +1,7 @@
 /* Página del celular: captura, revisión del recorte y subida. */
 "use strict";
 
+const { url: appUrl, asset: appAsset } = window.EscanerPaths;
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const roomId = (params.get("room") || "").trim();
@@ -69,13 +70,13 @@ function waitForCv(timeout = CV_TIMEOUT_MS) {
 }
 
 /* ------------------------ detección de la hoja ----------------------- */
-const ML_ASSET_BASE = "/assets/ml/";
+const ML_ASSET_BASE = appAsset("ml/");
 let mlModulePromise = null;
 let mlWarmPromise = null;
 
 function loadMlDetector() {
   if (!mlModulePromise) {
-    mlModulePromise = import("/assets/ml/scanic-mlDetector.js").catch((e) => {
+    mlModulePromise = import(appAsset("ml/scanic-mlDetector.js")).catch((e) => {
       mlModulePromise = null;
       throw e;
     });
@@ -316,7 +317,7 @@ async function upload() {
       if (corners) fd.append("corners", JSON.stringify(corners));
     }
 
-    const r = await fetch(`/upload?${roomQuery}`, { method: "POST", body: fd });
+    const r = await fetch(appUrl(`/upload?${roomQuery}`), { method: "POST", body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
 
@@ -344,7 +345,7 @@ async function onFile() {
 async function waitForCommand() {
   if (!roomId) return;
   try {
-    const r = await fetch(`/phone/poll/${token}?${roomQuery}`, { cache: "no-store" });
+    const r = await fetch(appUrl(`/phone/poll/${token}?${roomQuery}`), { cache: "no-store" });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
     $("dot").classList.add("on");
@@ -444,7 +445,7 @@ $("cam").addEventListener("change", onFile);
 $("roomForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const next = $("roomInput").value.trim();
-  if (next) location.href = `/phone?room=${encodeURIComponent(next)}`;
+  if (next) location.href = appUrl(`/phone?room=${encodeURIComponent(next)}`);
 });
 
 /* ========================= CI FLOW ========================= */
@@ -609,7 +610,7 @@ async function uploadCI() {
     fd.append("filter", filter);
     if (ciFrontCorners) fd.append("corners_front", JSON.stringify(ciFrontCorners));
     if (ciBackCorners)  fd.append("corners_back",  JSON.stringify(ciBackCorners));
-    const r = await fetch(`/upload-ci?${roomQuery}`, { method: "POST", body: fd });
+    const r = await fetch(appUrl(`/upload-ci?${roomQuery}`), { method: "POST", body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
     $("ciStatus").textContent = `✅ PDF generado: ${j.filename} (${j.size_kb} KB)`;

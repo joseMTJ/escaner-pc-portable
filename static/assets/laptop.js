@@ -1,6 +1,7 @@
 /* Panel de la laptop: QR por sala, disparo remoto y galería aislada. */
 "use strict";
 
+const appUrl = window.EscanerPaths.url;
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 3000;
 const params = new URLSearchParams(location.search);
@@ -21,14 +22,14 @@ function setStatus(text) {
 /* --------------------------- conexión / QR --------------------------- */
 function initUI() {
   if (!roomId) {
-    location.replace("/laptop");
+    location.replace(appUrl("/laptop"));
     return;
   }
 
   $("roomCode").textContent = roomId;
   $("roomInput").value = roomId;
 
-  const phonePath = `/phone?${roomQuery}`;
+  const phonePath = appUrl(`/phone?${roomQuery}`);
   const phoneUrl = `${location.origin}${phonePath}`;
   $("phoneUrl").textContent = phoneUrl;
   $("phoneLink").href = phonePath;
@@ -64,7 +65,7 @@ async function trigger(kind, mode = "gray") {
     const payload = { room: roomId, kind: isCi ? "ci" : kind, mode: isCi ? "ci" : mode };
     if (!isCi && kind === "doc" && mode === "original") payload.filter = filter;
     if (isCi) payload.filter = filter;
-    const r = await fetch(`/trigger?${roomQuery}`, {
+    const r = await fetch(appUrl(`/trigger?${roomQuery}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -83,7 +84,7 @@ async function trigger(kind, mode = "gray") {
 async function refresh() {
   if (!roomId) return;
   try {
-    const r = await fetch(`/files?${roomQuery}`);
+    const r = await fetch(appUrl(`/files?${roomQuery}`));
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
     const files = j.files || [];
@@ -94,10 +95,10 @@ async function refresh() {
     }
     gallery.innerHTML = files.map((f) => {
       const isPdf = f.name.toLowerCase().endsWith(".pdf");
-      const url = `/download/${pathOf(f.name)}?${roomQuery}`;
+      const url = appUrl(`/download/${pathOf(f.name)}?${roomQuery}`);
       const thumb = isPdf
         ? ""
-        : `<img src="/thumb/${pathOf(f.name)}?${roomQuery}&t=${f.mtime}" alt="">`;
+        : `<img src="${appUrl(`/thumb/${pathOf(f.name)}?${roomQuery}&t=${f.mtime}`)}" alt="">`;
       const pdfBtn = isPdf
         ? ""
         : `<button class="btn-red" data-act="pdf" data-name="${esc(f.name)}">PDF</button>`;
@@ -122,7 +123,7 @@ async function refresh() {
 async function makePdf(name) {
   setStatus("Generando PDF < 500 KB…");
   try {
-    const r = await fetch(`/make-pdf?${roomQuery}`, {
+    const r = await fetch(appUrl(`/make-pdf?${roomQuery}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ room: roomId, file: name }),
@@ -139,7 +140,7 @@ async function makePdf(name) {
 async function delFile(name) {
   if (!confirm(`¿Borrar "${name}"?`)) return;
   try {
-    const r = await fetch(`/delete?${roomQuery}`, {
+    const r = await fetch(appUrl(`/delete?${roomQuery}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ room: roomId, file: name }),
@@ -156,7 +157,7 @@ async function delFile(name) {
 async function deleteAll() {
   if (!confirm(`¿Borrar TODOS los archivos de la sala ${roomId}? Esta acción no se puede deshacer.`)) return;
   try {
-    const r = await fetch(`/delete-all?${roomQuery}`, {
+    const r = await fetch(appUrl(`/delete-all?${roomQuery}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ room: roomId }),
@@ -174,10 +175,10 @@ async function deleteAll() {
 $("roomForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const next = $("roomInput").value.trim();
-  if (next) location.href = `/laptop?room=${encodeURIComponent(next)}`;
+  if (next) location.href = appUrl(`/laptop?room=${encodeURIComponent(next)}`);
 });
 $("btnNewRoom").addEventListener("click", () => {
-  location.href = "/laptop";
+  location.href = appUrl("/laptop");
 });
 
 $("btnPhoto").addEventListener("click", () => trigger("photo"));

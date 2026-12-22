@@ -5,7 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Escáner PC — Celular</title>
-  <link rel="stylesheet" href="/assets/style.css?v=4">
+  <script>window.APP_BASE_PATH = "__APP_BASE_PATH__";</script>
+  <link rel="stylesheet" href="__APP_BASE_PATH__/assets/style.css?v=4">
 </head>
 
 <body class="page-phone">
@@ -89,9 +90,10 @@
     </div>
   </footer>
 
-  <script src="/assets/opencv.js" async></script>
-  <script src="/assets/detector.js?v=2" defer></script>
-  <script src="/assets/phone.js?v=4" defer></script>
+  <script src="__APP_BASE_PATH__/assets/opencv.js" async></script>
+  <script src="__APP_BASE_PATH__/assets/app-path.js" defer></script>
+  <script src="__APP_BASE_PATH__/assets/detector.js?v=2" defer></script>
+  <script src="__APP_BASE_PATH__/assets/phone.js?v=4" defer></script>
 </body>
 
 </html>

@@ -34,7 +34,7 @@ Sin frameworks pesados ni base de datos: Python 3.12+ (`http.server`), OpenCV, N
 
 - El servidor escucha en `HOST=0.0.0.0` y `PORT=8080` usando `ThreadingHTTPServer`, por lo que una sola instancia puede atender múltiples puestos simultáneos (`PC + celular`).
 - Cada navegador que entra a `/laptop` recibe un código de sala único (`/laptop?room=XXXXXX`).
-- El QR generado en el panel usa `location.origin` (`static/assets/laptop.js`), emparejando al celular con esa sala (`/phone?room=XXXXXX`).
+- El QR generado en el panel usa `location.origin` y el prefijo público (`window.APP_BASE_PATH`), emparejando al celular con esa sala (`/phone?room=XXXXXX`).
 - Las colas de disparo remoto (`app/phones.py`) y los archivos almacenados (`data/<room_id>/Fotos`, `Documentos`, `CI` en `app/storage.py`) están completamente aislados por sala.
 
 ---
@@ -46,6 +46,7 @@ Sin frameworks pesados ni base de datos: Python 3.12+ (`http.server`), OpenCV, N
 ├── app/
 │   ├── __init__.py
 │   ├── config.py             # Límites (600px/2800px/500KB/30MB), rutas y lan_ip()
+│   ├── paths.py              # Prefijo público validado (X-Forwarded-Prefix) y rutas internas
 │   ├── pdf.py                # Generación de PDF bajo el límite de KB
 │   ├── phones.py             # Colas de long-poll por (room_id, token)
 │   ├── server.py             # Servidor HTTP, rutas REST, MIME (.wasm/.mjs) y estáticos
@@ -62,6 +63,7 @@ Sin frameworks pesados ni base de datos: Python 3.12+ (`http.server`), OpenCV, N
 │   ├── phone.html            # Interfaz móvil (captura, vista previa de esquinas, CI y footer)
 │   └── assets/
 │       ├── ml/               # Modelo DocCornerNet LEAN (.ort), runtime ORT-Web (.wasm/.mjs) y LICENSE
+│       ├── app-path.js       # Helpers de rutas del frontend según APP_BASE_PATH
 │       ├── detector.js       # Detector OpenCV.js multi-estrategia + refinamiento de esquinas IA
 │       ├── jscanify.min.js   # Asset heredado en caché
 │       ├── laptop.js         # Lógica del panel PC
@@ -69,6 +71,8 @@ Sin frameworks pesados ni base de datos: Python 3.12+ (`http.server`), OpenCV, N
 │       ├── phone.js          # Lógica móvil (IA + respaldo OpenCV, arrastre de esquinas y subida)
 │       └── style.css         # Estilos oscuros compartidos y footer responsivo
 ├── tools/
+│   ├── test_deploy_paths.py  # Pruebas de rutas directas y bajo prefijo Apache
+│   ├── test_frontend_paths.js # Pruebas de rutas frontend y QR con Node.js
 │   └── test_grid.py          # Diagnóstico paso a paso de detección y limpieza en data/_debug/
 ├── render.yaml               # Configuración de despliegue nativo en Python para Render
 ├── requirements.txt          # opencv-python-headless, numpy, Pillow
@@ -102,6 +106,59 @@ Opciones de arranque (`app/server.py`):
 4. Si el celular no conecta en Windows, permite Python / el puerto `8080` en el Firewall de Windows (perfil de red privada).
 
 *(La captura en el celular usa `<input type="file" capture="environment">`, por lo que abre la cámara nativa tanto sobre `http://` en LAN como sobre `https://` en producción).*
+
+---
+
+## Despliegue bajo subdirectorio con Apache (Ubuntu Server)
+
+La aplicación funciona en dos modalidades sin cambiar el puerto `8080`:
+
+- **Directa:** `http://IP_DEL_SERVIDOR:8080/`
+- **Bajo Apache:** `http://IP_DEL_SERVIDOR/escaner-pc-portable/`
+
+Apache recorta el prefijo al reenviar al backend y envía `X-Forwarded-Prefix`; el backend valida la cabecera (solo acepta peticiones de proxy local y rutas internas seguras) y la usa en redirecciones y en `window.APP_BASE_PATH` para que HTML, CSS, JavaScript, OpenCV, módulos de IA, API, miniaturas, descargas y el QR del celular conserven el subdirectorio.
+
+Habilitar módulos y configurar el sitio (por ejemplo en `/etc/apache2/sites-enabled/000-default.conf`):
+
+```bash
+sudo a2enmod proxy proxy_http headers
+```
+
+```apache
+ProxyPreserveHost On
+
+<Location "/escaner-pc-portable/">
+    RequestHeader set X-Forwarded-Prefix "/escaner-pc-portable"
+</Location>
+
+ProxyPass /escaner-pc-portable/ http://127.0.0.1:8080/
+ProxyPassReverse /escaner-pc-portable/ http://127.0.0.1:8080/
+```
+
+Validar y recargar Apache:
+
+```bash
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+```
+
+El código y el entorno virtual permanecen en `/opt/escaner-pc-portable-main`; no se copian archivos a `/var/www/html` ni se modifica el portal principal. El servicio `escaner-pc-portable.service` sigue escuchando en `0.0.0.0:8080`.
+
+### Actualizar el servidor Ubuntu desde la rama `ubuntu-dply`
+
+```bash
+sudo -u josemtj git -C /opt/escaner-pc-portable-main fetch origin
+sudo -u josemtj git -C /opt/escaner-pc-portable-main checkout ubuntu-dply
+sudo -u josemtj git -C /opt/escaner-pc-portable-main pull --ff-only origin ubuntu-dply
+sudo systemctl restart escaner-pc-portable.service
+```
+
+Pruebas de regresión de ambas modalidades:
+
+```bash
+python tools/test_deploy_paths.py
+node tools/test_frontend_paths.js
+```
 
 ---
 
